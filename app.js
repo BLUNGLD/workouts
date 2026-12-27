@@ -6,8 +6,9 @@ const dayKey = (d = new Date()) => d.getFullYear() + "-" + pad(d.getMonth() + 1)
 const nice = (k, o = { weekday: "long", month: "long", day: "numeric" }) => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-US", o); };
 const get = (k, f) => { try { return JSON.parse(localStorage.getItem("wk-" + k)) ?? f; } catch { return f; } };
 const put = (k, v) => { try { v === null ? localStorage.removeItem("wk-" + k) : localStorage.setItem("wk-" + k, JSON.stringify(v)); } catch {} };
-const WEIGHTS = { dumbbell: [3, 5, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45], machine: Array.from({ length: 60 }, (_, i) => (i + 1) * 5), reps: Array.from({ length: 30 }, (_, i) => i + 1), seconds: Array.from({ length: 36 }, (_, i) => (i + 1) * 5) };
-const UNIT = { reps: "reps", seconds: "sec", machine: "lb", dumbbell: "lb" };
+const WEIGHTS = { dumbbell: [3, 5, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45], machine: Array.from({ length: 60 }, (_, i) => (i + 1) * 5), reps: Array.from({ length: 30 }, (_, i) => i + 1), seconds: Array.from({ length: 36 }, (_, i) => (i + 1) * 5),
+  band: [["Red", "Red (light)"], ["Blue", "Blue (medium)"], ["Green", "Green (heavy)"], ["Black", "Black (x-heavy)"], ["Purple", "Purple (ultra)"], ["Other", "Other band"]] }; // lightest first
+const UNIT = { band: "band", reps: "reps", seconds: "sec", machine: "lb", dumbbell: "lb" };
 const TEN = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 let code = get("code", ""), data = get("data", null), pend = get("pend", {}), today = dayKey(), wid = "", W = null, rows = [], joints = [], cur = null, busy = false, tm;
 
@@ -38,7 +39,7 @@ const sched = () => (data.schedule || []).find(s => s.Day === new Date().toLocal
 const merged = () => { const m = {}; for (const s of data.sessions || []) m[s.id] = s.vals; for (const [id, s] of Object.entries(pend)) m[id] = s.vals; return m; };
 const past = () => Object.entries(merged()).map(([id, vals]) => ({ id, vals, date: id.slice(-10) })).filter(s => s.id === wid + "_" + s.date && s.date < today && rows.some(r => text(s, r))).sort((a, b) => a.date < b.date ? 1 : -1);
 const text = (s, r) => { const v = r.f.map(f => s.vals[r.key + f]); return v.some(z => z != null && z !== "") ? v.map(z => z == null || z === "" ? "–" : z).join(" / ") : ""; };
-const opts = (a, first) => `<option value="">${first}</option>` + a.map(v => `<option>${v}</option>`).join("");
+const opts = (a, first) => `<option value="">${first}</option>` + a.map(v => Array.isArray(v) ? `<option value="${v[0]}">${v[1]}</option>` : `<option>${v}</option>`).join("");
 const painHTML = p => joints.map(([k, n]) => `<label for="${p}-${esc(k)}">${esc(n)}<select id="${p}-${esc(k)}" data-j="${esc(k)}">${opts(TEN, "–")}</select></label>`).join("");
 
 function show(id) {
@@ -50,7 +51,7 @@ function show(id) {
   $("none").hidden = !!W; $("after").hidden = $("dock").hidden = !W; $("blocks").innerHTML = "";
   if (!W) { $("nextday").hidden = true; $("tbl").innerHTML = ""; $("empty").hidden = false; return; }
   W.blocks.forEach(b => b.o.forEach(({ x, i, w, rest }) => rows.push({ b, x, i, t: x.sets[i], w, rest, alt: b.x.indexOf(x) % 2, key: x.id + "_" + (i + 1), f: x.side ? ["L", "R"] : [""] })));
-  const field = (r, f) => `<div>${f ? `<span class="lr">${f === "L" ? "Left" : "Right"}</span>` : ""}<select data-k="${esc(r.key + f)}" aria-label="${esc(r.x.n)} set ${r.i + 1}${f ? (f === "L" ? " left" : " right") : ""}, ${UNIT[r.x.kind]}">${opts(WEIGHTS[r.x.kind], UNIT[r.x.kind])}</select></div>`;
+  const field = (r, f) => `<div>${f ? `<span class="lr">${f === "L" ? "Left" : "Right"}</span>` : ""}<select class="${r.x.kind}" data-k="${esc(r.key + f)}" aria-label="${esc(r.x.n)} set ${r.i + 1}${f ? (f === "L" ? " left" : " right") : ""}, ${UNIT[r.x.kind]}">${opts(WEIGHTS[r.x.kind], UNIT[r.x.kind])}</select></div>`;
   // One line per set. The name opens its how-to, and a hold gets its own timer
   const line = (r, i) => { const hold = /^(\d+) sec/.exec(r.t), name = `${esc(r.x.n)} - ${esc(r.t)}`;
     return `<div class="row"><div>${r.x.how ? `<button class="name" data-how="how${i}" aria-expanded="false" aria-controls="how${i}"><span>${name}</span></button>` : `<b>${name}</b>`}${r.w ? `<small>${esc(r.w)}</small>` : ""}${hold ? `<button class="hold" data-s="${hold[1]}">Start ${hold[1]} sec</button>` : ""}</div><button class="last" data-last="${esc(r.key)}" disabled></button><div class="${r.x.side ? "two" : ""}">${r.f.map(f => field(r, f)).join("")}</div></div>${r.x.how ? `<p class="how" id="how${i}" hidden>${esc(r.x.how)}</p>` : ""}`; };
@@ -114,7 +115,7 @@ async function refresh() {
   catch (e) { if (e.kind === "code") throw e; return false; }
 }
 const change = () => { queue(wid + "_" + today, cur); paint(); };
-const num = v => v === "" ? null : +v, assign = (o, k, v) => { if (v == null || v === "") delete o[k]; else o[k] = v; };
+const num = v => v === "" ? null : isNaN(v) ? v : +v, assign = (o, k, v) => { if (v == null || v === "") delete o[k]; else o[k] = v; };
 $("blocks").addEventListener("change", e => { const k = e.target.dataset.k; if (k) { assign(cur, k, num(e.target.value)); change(); } });
 $("blocks").addEventListener("click", e => { const h = e.target.closest("[data-how]"); if (!h) return; const p = $(h.dataset.how); p.hidden = !p.hidden; h.setAttribute("aria-expanded", !p.hidden); });
 $("blocks").addEventListener("click", e => { const b = e.target.closest(".last"); if (!b?._h) return; const r = rows.find(r => r.key === b.dataset.last); r.f.forEach(f => assign(cur, r.key + f, b._h.vals[r.key + f])); change(); });
