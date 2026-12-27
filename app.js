@@ -6,7 +6,8 @@ const dayKey = (d = new Date()) => d.getFullYear() + "-" + pad(d.getMonth() + 1)
 const nice = (k, o = { weekday: "long", month: "long", day: "numeric" }) => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-US", o); };
 const get = (k, f) => { try { return JSON.parse(localStorage.getItem("wk-" + k)) ?? f; } catch { return f; } };
 const put = (k, v) => { try { v === null ? localStorage.removeItem("wk-" + k) : localStorage.setItem("wk-" + k, JSON.stringify(v)); } catch {} };
-const WEIGHTS = { dumbbell: [3, 5, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45], machine: Array.from({ length: 60 }, (_, i) => (i + 1) * 5), reps: Array.from({ length: 30 }, (_, i) => i + 1) };
+const WEIGHTS = { dumbbell: [3, 5, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45], machine: Array.from({ length: 60 }, (_, i) => (i + 1) * 5), reps: Array.from({ length: 30 }, (_, i) => i + 1), seconds: Array.from({ length: 36 }, (_, i) => (i + 1) * 5) };
+const UNIT = { reps: "reps", seconds: "sec", machine: "lb", dumbbell: "lb" };
 const TEN = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 let code = get("code", ""), data = get("data", null), pend = get("pend", {}), today = dayKey(), wid = "", W = null, rows = [], joints = [], cur = null, busy = false, tm;
 
@@ -49,13 +50,23 @@ function show(id) {
   $("none").hidden = !!W; $("after").hidden = $("dock").hidden = !W; $("blocks").innerHTML = "";
   if (!W) { $("nextday").hidden = true; $("tbl").innerHTML = ""; $("empty").hidden = false; return; }
   W.blocks.forEach(b => b.o.forEach(({ x, i, w, rest }) => rows.push({ b, x, i, t: x.sets[i], w, rest, alt: b.x.indexOf(x) % 2, key: x.id + "_" + (i + 1), f: x.side ? ["L", "R"] : [""] })));
-  const field = (r, f) => `<div>${f ? `<span class="lr">${f === "L" ? "Left" : "Right"}</span>` : ""}<select data-k="${esc(r.key + f)}" aria-label="${esc(r.x.n)} set ${r.i + 1}${f ? (f === "L" ? " left" : " right") : ""}, ${r.x.kind === "reps" ? "reps" : "pounds"}">${opts(WEIGHTS[r.x.kind], r.x.kind === "reps" ? "reps" : "lb")}</select></div>`;
-  const rest = (r, n) => { // what to do after a set: r.rest is seconds, 0 is go straight on, blank says nothing
-    if (r.rest == null || r.rest === "" || !isFinite(r.rest)) return "";
-    const next = !n ? "" : n.b !== r.b ? "the next block" : n.x !== r.x ? n.x.n : "the next set";
-    return +r.rest ? `<button class="rest" data-s="${+r.rest}"><b>Rest ${+r.rest} seconds</b><span>Tap to start timer</span></button>` : `<p class="go"><b>No rest.</b> ${next ? "Go straight to " + esc(next) : ""}</p>`;
-  };
-  $("blocks").innerHTML = W.blocks.map(b => `<section class="block"><h2>${esc(b.t)}</h2>${b.how ? `<p class="note">${esc(b.how)}</p>` : ""}${b.x.filter(x => x.how).map(x => `<details><summary>How to: ${esc(x.n)}</summary><p>${esc(x.how)}</p></details>`).join("")}${rows.map((r, i) => r.b !== b ? "" : `${b.x.length > 1 && r.x === b.x[0] ? `<h3>Round ${r.i + 1} of ${r.x.sets.length}</h3>` : ""}<div class="row${r.alt ? " alt" : ""}"><b>${esc(r.x.n)} - ${esc(r.t)}${r.w ? `<small>${esc(r.w)}</small>` : ""}</b><button class="last" data-last="${esc(r.key)}" disabled></button><div class="${r.x.side ? "two" : ""}">${r.f.map(f => field(r, f)).join("")}</div></div>${rest(r, rows[i + 1])}`).join("")}</section>`).join("");
+  const field = (r, f) => `<div>${f ? `<span class="lr">${f === "L" ? "Left" : "Right"}</span>` : ""}<select data-k="${esc(r.key + f)}" aria-label="${esc(r.x.n)} set ${r.i + 1}${f ? (f === "L" ? " left" : " right") : ""}, ${UNIT[r.x.kind]}">${opts(WEIGHTS[r.x.kind], UNIT[r.x.kind])}</select></div>`;
+  // One line per set. The name opens its how-to, and a hold gets its own timer
+  const line = (r, i) => { const hold = /^(\d+) sec/.exec(r.t), name = `${esc(r.x.n)} - ${esc(r.t)}`;
+    return `<div class="row"><div>${r.x.how ? `<button class="name" data-how="how${i}" aria-expanded="false" aria-controls="how${i}"><span>${name}</span></button>` : `<b>${name}</b>`}${r.w ? `<small>${esc(r.w)}</small>` : ""}${hold ? `<button class="hold" data-s="${hold[1]}">Start ${hold[1]} sec</button>` : ""}</div><button class="last" data-last="${esc(r.key)}" disabled></button><div class="${r.x.side ? "two" : ""}">${r.f.map(f => field(r, f)).join("")}</div></div>${r.x.how ? `<p class="how" id="how${i}" hidden>${esc(r.x.how)}</p>` : ""}`; };
+  // What to do after a set: seconds of rest, 0 is go straight on, blank says nothing
+  const after = (r, n) => r.rest == null || r.rest === "" || !isFinite(r.rest) || !n ? "" : +r.rest ? `<button class="rest" data-s="${+r.rest}"><b>Rest ${+r.rest} seconds</b><span>Tap to start timer</span></button>` : n.b === r.b && n.i === r.i ? `<p class="join">then straight into</p>` : `<p class="go">No rest, go straight on</p>`;
+  $("blocks").innerHTML = W.blocks.map(b => {
+    const R = rows.map((r, i) => ({ r, i })).filter(z => z.r.b === b), many = b.x.length > 1; let out = "", open = false;
+    R.forEach(({ r, i }) => { // sets that go together share one shaded box, and the rest line stands outside it
+      const n = rows[i + 1], same = n && n.b === b && n.i === r.i;
+      if (many && !open) { out += `<div class="group"><h3>Round ${r.i + 1} of ${r.x.sets.length}</h3>`; open = true; }
+      out += line(r, i); if (many && same) out += after(r, n);
+      if (open && !same) { out += "</div>"; open = false; }
+      if (!same || !many) out += after(r, n);
+    });
+    return `<section class="block"><h2>${esc(b.t)}</h2>${b.how ? `<p class="note">${esc(b.how)}</p>` : ""}${out}</section>`;
+  }).join("");
   $("pain").innerHTML = painHTML("during"); $("ndpain").innerHTML = painHTML("next");
   cur = { ...(merged()[wid + "_" + today] || {}) };
   paint();
@@ -67,7 +78,7 @@ function paint() {
   if (document.activeElement !== $("notes")) $("notes").value = cur.notes || "";
   const P = past(), mine = { date: today, vals: cur }, started = rows.some(r => text(mine, r));
   rows.forEach(r => { const h = P.find(h => text(h, r)), b = document.querySelector(`[data-last="${CSS.escape(r.key)}"]`); b.disabled = !h; b._h = h; b.textContent = h ? "last " + text(h, r) : ""; b.setAttribute("aria-label", h ? "Use last time: " + text(h, r) : "No earlier number"); });
-  $("count").textContent = rows.filter(r => r.f.every(f => cur[r.key + f] != null && cur[r.key + f] !== "")).length + " of " + rows.length + " sets";
+  $("count").textContent = rows.filter(r => r.f.every(f => cur[r.key + f] != null && cur[r.key + f] !== "")).length + " of " + rows.length + " sets logged";
   $("finish").textContent = cur.done === "yes" ? "Finished. Tap to reopen" : "Finish workout";
   const l = P[0], asked = l && joints.some(([k]) => l.vals["next_" + k] != null && l.vals["next_" + k] !== "");
   $("nextday").hidden = !l || asked || !joints.length; if (l) $("ndwhen").textContent = "After " + nice(l.date) + ". If anything was above 3 or still sore the next day, go lighter today.";
@@ -80,7 +91,7 @@ function paint() {
 // Saving: everything goes on the phone at once, then to the sheet when there is a connection
 function toRows(vals) {
   const out = [], add = (k, ex, set, target, side, unit) => { if (vals[k] != null && vals[k] !== "") out.push({ k, ex, set, target, side, v: vals[k], unit }); };
-  rows.forEach(r => r.f.forEach(f => add(r.key + f, r.x.n, r.i + 1, r.t, f === "L" ? "Left" : f === "R" ? "Right" : "", r.x.kind === "reps" ? "reps" : "lb")));
+  rows.forEach(r => r.f.forEach(f => add(r.key + f, r.x.n, r.i + 1, r.t, f === "L" ? "Left" : f === "R" ? "Right" : "", UNIT[r.x.kind])));
   joints.forEach(([k, n]) => { add("during_" + k, "Soreness: " + n, "", "During", "", "0-10"); add("next_" + k, "Soreness: " + n, "", "Next morning", "", "0-10"); });
   add("notes", "Notes", "", "", "", ""); add("done", "Finished", "", "", "", "");
   return out;
@@ -105,6 +116,7 @@ async function refresh() {
 const change = () => { queue(wid + "_" + today, cur); paint(); };
 const num = v => v === "" ? null : +v, assign = (o, k, v) => { if (v == null || v === "") delete o[k]; else o[k] = v; };
 $("blocks").addEventListener("change", e => { const k = e.target.dataset.k; if (k) { assign(cur, k, num(e.target.value)); change(); } });
+$("blocks").addEventListener("click", e => { const h = e.target.closest("[data-how]"); if (!h) return; const p = $(h.dataset.how); p.hidden = !p.hidden; h.setAttribute("aria-expanded", !p.hidden); });
 $("blocks").addEventListener("click", e => { const b = e.target.closest(".last"); if (!b?._h) return; const r = rows.find(r => r.key === b.dataset.last); r.f.forEach(f => assign(cur, r.key + f, b._h.vals[r.key + f])); change(); });
 $("pain").addEventListener("change", e => { assign(cur, "during_" + e.target.dataset.j, num(e.target.value)); change(); });
 $("notes").addEventListener("input", e => { assign(cur, "notes", e.target.value); change(); });
@@ -112,8 +124,8 @@ $("finish").onclick = () => { assign(cur, "done", cur.done === "yes" ? null : "y
 $("ndsave").onclick = () => { const l = past()[0], v = { ...l.vals }; let any = 0; $("ndpain").querySelectorAll("select").forEach(s => { if (s.value !== "") { v["next_" + s.dataset.j] = +s.value; any = 1; } }); if (!any) return say("Pick at least one number first."); say(""); queue(l.id, v); paint(); };
 const tab = s => { $("today").hidden = s; $("sheet").hidden = !s; $("tabSheet").setAttribute("aria-pressed", s); $("tabToday").setAttribute("aria-pressed", !s); scrollTo(0, 0); };
 $("tabToday").onclick = () => tab(false); $("tabSheet").onclick = () => tab(true); $("pick").onchange = e => show(e.target.value);
-let end = 0, iv; const tick = () => { const s = Math.max(0, Math.ceil((end - Date.now()) / 1000)); $("clock").textContent = s ? Math.floor(s / 60) + ":" + pad(s % 60) : "Go"; $("clock").classList.toggle("up", !s); if (!s) clearInterval(iv); };
-document.addEventListener("click", e => { const s = e.target.closest("[data-s]")?.dataset.s; if (s) { end = Date.now() + s * 1000; clearInterval(iv); iv = setInterval(tick, 250); tick(); } });
+let end = 0, iv; const tick = () => { const s = Math.max(0, Math.ceil((end - Date.now()) / 1000)); $("clock").textContent = s ? Math.floor(s / 60) + ":" + pad(s % 60) : "Time's up"; $("clock").classList.toggle("up", !s); if (!s) clearInterval(iv); };
+document.addEventListener("click", e => { const s = e.target.closest("[data-s]")?.dataset.s; if (s) { $("clock").hidden = false; end = Date.now() + s * 1000; clearInterval(iv); iv = setInterval(tick, 250); tick(); } });
 let sure = 0; $("forget").onclick = e => { if (!sure) { sure = 1; e.target.textContent = Object.keys(pend).length ? "Some sets aren't in your log yet. Tap again to remove anyway" : "Tap again to remove"; return; } ["code", "data", "pend"].forEach(k => put(k, null)); location.reload(); };
 
 const gate = m => { $("app").hidden = true; $("gate").hidden = false; $("gmsg").textContent = m || ""; };
