@@ -7,8 +7,9 @@ const nice = (k, o = { weekday: "long", month: "long", day: "numeric" }) => { co
 const get = (k, f) => { try { return JSON.parse(localStorage.getItem("wk-" + k)) ?? f; } catch { return f; } };
 const put = (k, v) => { try { v === null ? localStorage.removeItem("wk-" + k) : localStorage.setItem("wk-" + k, JSON.stringify(v)); } catch {} };
 const WEIGHTS = { dumbbell: [3, 5, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45], machine: Array.from({ length: 60 }, (_, i) => (i + 1) * 5), reps: Array.from({ length: 30 }, (_, i) => i + 1), seconds: Array.from({ length: 36 }, (_, i) => (i + 1) * 5),
-  band: [["Red", "Red (light)"], ["Blue", "Blue (medium)"], ["Green", "Green (heavy)"], ["Black", "Black (x-heavy)"], ["Purple", "Purple (ultra)"], ["Other", "Other band"]] }; // lightest first
-const UNIT = { band: "band", reps: "reps", seconds: "sec", machine: "lb", dumbbell: "lb" };
+  band: [["Red", "Red (light)"], ["Blue", "Blue (medium)"], ["Green", "Green (heavy)"], ["Black", "Black (x-heavy)"], ["Purple", "Purple (ultra)"], ["Other", "Other band"]],
+  cord: [["Purple", "Purple (7 lb)"], ["Yellow", "Yellow (10 lb)"], ["Red", "Red (15 lb)"]] }; // lightest first
+const UNIT = { band: "band", cord: "cord", reps: "reps", seconds: "sec", machine: "lb", dumbbell: "lb" };
 const TEN = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 let code = get("code", ""), data = get("data", null), pend = get("pend", {}), today = dayKey(), wid = "", W = null, rows = [], joints = [], cur = null, busy = false, tm;
 
@@ -56,15 +57,16 @@ function show(id) {
   const line = (r, i) => { const hold = /^(\d+) sec/.exec(r.t), name = `${esc(r.x.n)} - ${esc(r.t)}`;
     return `<div class="row"><div>${r.x.how ? `<button class="name" data-how="how${i}" aria-expanded="false" aria-controls="how${i}"><span>${name}</span></button>` : `<b>${name}</b>`}${r.w ? `<small>${esc(r.w)}</small>` : ""}${hold ? `<button class="hold" data-s="${hold[1]}">Start ${hold[1]} sec</button>` : ""}</div><button class="last" data-last="${esc(r.key)}" disabled></button><div class="${r.x.side ? "two" : ""}">${r.f.map(f => field(r, f)).join("")}</div></div>${r.x.how ? `<p class="how" id="how${i}" hidden>${esc(r.x.how)}</p>` : ""}`; };
   // What to do after a set: seconds of rest, 0 is go straight on, blank says nothing
-  const after = (r, n) => r.rest == null || r.rest === "" || !isFinite(r.rest) || !n ? "" : +r.rest ? `<button class="rest" data-s="${+r.rest}"><b>Rest ${+r.rest} seconds</b><span>Tap to start timer</span></button>` : n.b === r.b && n.i === r.i ? `<p class="join">then straight into</p>` : `<p class="go">No rest, go straight on</p>`;
+  const after = (r, n) => r.rest == null || r.rest === "" || !isFinite(r.rest) || !n ? "" : +r.rest ? `<button class="rest" data-s="${+r.rest}"><b>Rest ${+r.rest} seconds</b><span>Tap to start timer</span></button>` : n.b === r.b && (n.i === r.i || n.x === r.x) ? `<p class="join">then straight into</p>` : `<p class="go">No rest, go straight on</p>`;
   $("blocks").innerHTML = W.blocks.map(b => {
-    const R = rows.map((r, i) => ({ r, i })).filter(z => z.r.b === b), many = b.x.length > 1; let out = "", open = false;
+    const R = rows.map((r, i) => ({ r, i })).filter(z => z.r.b === b), many = b.x.length > 1, zero = r => String(r.rest) === "0"; let out = "", open = false, part = 0;
+    const parts = R.filter(({ r }, k) => zero(r) && !(k && zero(R[k - 1].r))).length; // one exercise, several sets with no rest: each run is a part
     R.forEach(({ r, i }) => { // sets that go together share one shaded box, and the rest line stands outside it
-      const n = rows[i + 1], same = n && n.b === b && n.i === r.i;
-      if (many && !open) { out += `<div class="group"><h3>Round ${r.i + 1} of ${r.x.sets.length}</h3>`; open = true; }
-      out += line(r, i); if (many && same) out += after(r, n);
+      const n = rows[i + 1], same = n && n.b === b && (many ? n.i === r.i : zero(r));
+      if (!open && (many || same)) { const all = many ? r.x.sets.length : parts; out += `<div class="group"><h3>${all > 1 ? (many ? "Round " : "Part ") + (many ? r.i + 1 : ++part) + " of " + all : "Do these in a row"}</h3>`; open = true; }
+      out += line(r, i); if (same) out += after(r, n);
       if (open && !same) { out += "</div>"; open = false; }
-      if (!same || !many) out += after(r, n);
+      if (!same) out += after(r, n);
     });
     return `<section class="block"><h2>${esc(b.t)}</h2>${b.how ? `<p class="note">${esc(b.how)}</p>` : ""}${out}</section>`;
   }).join("");
