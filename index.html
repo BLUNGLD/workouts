@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Workouts</title>
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><meta name="referrer" content="no-referrer"><meta name="theme-color" content="#0c0c0c">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111416);--ink:light-dark(#111,#f1f3f3);--alt:light-dark(#e6e8e8,#20262a);--line:light-dark(#b9bfc0,#3b4449);--soft:light-dark(#4c5557,#aab5b8);--teal:light-dark(#007b87,#35c4d0);--fill:light-dark(#d4f1f3,#0b3f45);--cond:"Roboto Condensed","Arial Narrow",system-ui,sans-serif}
+*{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;overflow-x:clip;padding-bottom:88px}
+h1,h2{font-family:var(--cond);font-weight:800;line-height:1.05;margin:0}
+button,select,textarea,input{font:inherit;color:inherit}button{cursor:pointer;min-height:44px;border-radius:4px}:focus-visible{outline:3px solid var(--teal);outline-offset:2px}
+header{background:#0c0c0c;color:#fff}header>div,main,#dock>div{max-width:760px;margin:auto}header>div{padding:18px 16px 14px}h1{font-size:40px}header p{margin:4px 0 12px;color:#cdd5d6}
+.tabs{display:flex;gap:8px}.tabs button{flex:1;background:none;color:#fff;border:2px solid #6b7577;font-weight:600}.tabs [aria-pressed=true]{background:#35c4d0;border-color:#35c4d0;color:#04181a}
+#pick{background:#1d2224;color:#fff;border-color:#6b7577;margin-bottom:10px}
+#msg{margin:0;padding:10px 16px;background:var(--fill)}
+.card{padding:16px;border-bottom:1px solid var(--line)}.card h2{font-size:26px;margin-bottom:6px}.card p{margin:0 0 10px}
+.pain{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px}.pain label{font-size:14px;font-weight:600}
+select,input{width:100%;min-height:44px;font-size:17px;font-weight:600;padding:0 6px;border:1px solid var(--line);border-radius:4px;background:var(--bg)}select.set{background:var(--fill);border-color:var(--teal)}
+.big{width:100%;background:var(--teal);color:light-dark(#fff,#04181a);border:0;font-weight:600;font-size:18px;min-height:52px;margin-top:12px}.plain{background:none;border:1px solid var(--line);padding:0 14px}
+textarea{width:100%;min-height:72px;padding:8px;font-size:16px;border:1px solid var(--line);border-radius:4px;background:var(--bg)}
+.block>h2{background:#0c0c0c;color:#fff;font-size:22px;padding:9px 16px}.ex.alt{background:var(--alt)}.ex details{padding:0 16px}.ex summary{cursor:pointer;padding:10px 0;font-weight:600;color:var(--teal)}.ex details p{margin:0 0 10px;max-width:62ch}
+.row{display:grid;grid-template-columns:minmax(0,1fr) 62px 142px;gap:8px;align-items:center;padding:5px 16px;border-top:1px solid var(--line)}.row b{font-weight:600}.two{display:grid;grid-template-columns:1fr 1fr;gap:6px}
+.last{background:none;border:0;padding:0;font-size:13px;line-height:1.2;color:var(--soft)}.last:not(:disabled){text-decoration:underline;color:var(--teal)}.lr{display:block;text-align:center;font-size:13px;color:var(--soft)}
+.scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{border:1px solid var(--line);padding:7px 8px;text-align:center;white-space:nowrap}
+th:first-child{position:sticky;left:0;text-align:left;background:var(--bg);white-space:normal;width:40vw;max-width:220px;min-width:130px;font-weight:600}tr.alt th:first-child,tr.alt td{background:var(--alt)}tr.hd th{background:#0c0c0c!important;color:#fff}#empty{padding:28px 16px;margin:0}
+#dock{position:fixed;inset:auto 0 0;background:#0c0c0c;color:#fff;border-top:3px solid #35c4d0}#dock>div{padding:8px 16px;display:flex;gap:8px;align-items:center}#count{flex:1;font-weight:600;line-height:1.2}#dock button{background:none;color:#fff;border:2px solid #6b7577;padding:0 12px;font-weight:600}#clock{font:800 32px var(--cond);min-width:58px;text-align:right}#clock.up{color:#35c4d0}
+</style></head><body>
+<section class="card" id="gate" hidden><h1>Private code</h1><p>Enter the code to open this app.</p><input id="code" type="password" autocomplete="off" autocapitalize="characters" aria-label="Private code"><button class="big" id="open">Open</button><p id="gmsg" role="alert"></p></section>
+<div id="app" hidden>
+<header><div><h1 id="title"></h1><p id="when"></p><select id="pick" aria-label="Choose a workout"></select><div class="tabs"><button id="tabToday" aria-pressed="true">Today</button><button id="tabSheet" aria-pressed="false">Last five sessions</button></div></div></header>
+<main><p id="msg" role="status" hidden></p>
+<section class="card" id="nextday" hidden><h2>How did you feel the next morning?</h2><p id="ndwhen"></p><div class="pain" id="ndpain"></div><button class="big" id="ndsave">Save</button></section>
+<div id="today"><section class="card" id="none" hidden><p>No workout sheet for today. Pick another one above if you want to train.</p></section><div id="blocks"></div>
+<div id="after"><section class="card"><h2>Soreness during the workout</h2><p>0 is none, 10 is the worst. Stop an exercise that goes above 3.</p><div class="pain" id="pain"></div></section>
+<section class="card"><h2><label for="notes">Notes</label></h2><textarea id="notes" maxlength="900" placeholder="Seat setting, band color, anything that felt off"></textarea><button class="big" id="finish">Finish workout</button></section></div>
+<section class="card"><button class="plain" id="forget">Remove code from this phone</button></section></div>
+<div id="sheet" hidden><p id="empty">Finished sets show up here, one column per workout day.</p><div class="scroll"><table id="tbl"></table></div></div></main>
+<div id="dock"><div><span id="count"></span><button data-s="45" aria-label="Start 45 second timer">45s</button><button data-s="60" aria-label="Start 60 second timer">60s</button><button data-s="90" aria-label="Start 90 second timer">90s</button><span id="clock" role="timer">0:00</span></div></div>
+</div><script src="config.js"></script><script src="app.js"></script></body></html>
