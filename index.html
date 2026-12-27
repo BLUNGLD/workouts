@@ -4,7 +4,7 @@
 <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; img-src 'self'; manifest-src 'self'; worker-src 'self'; connect-src 'self' https://script.google.com https://script.googleusercontent.com; base-uri 'none'; form-action 'none'">
 <link rel="manifest" href="manifest.webmanifest"><link rel="icon" href="icon-192.png">
 <style>
-:root{color-scheme:light dark;--bg:light-dark(#fff,#111416);--ink:light-dark(#111,#f1f3f3);--alt:light-dark(#e6e8e8,#20262a);--line:light-dark(#b9bfc0,#3b4449);--soft:light-dark(#4c5557,#aab5b8);--teal:light-dark(#007b87,#35c4d0);--fill:light-dark(#d4f1f3,#0b3f45);--cond:"Roboto Condensed","Arial Narrow",system-ui,sans-serif}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#111416);--ink:light-dark(#111,#f1f3f3);--alt:light-dark(#e6e8e8,#20262a);--line:light-dark(#b9bfc0,#3b4449);--soft:light-dark(#4c5557,#aab5b8);--teal:light-dark(#007b87,#35c4d0);--fill:light-dark(#d4f1f3,#0b3f45);--warn:light-dark(#a8480f,#f0985c);--cond:"Roboto Condensed","Arial Narrow",system-ui,sans-serif}
 *{box-sizing:border-box;min-width:0}[hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 system-ui,sans-serif;overflow-x:clip;padding-bottom:88px}
 h1,h2{font-family:var(--cond);font-weight:800;line-height:1.05;margin:0}
@@ -26,17 +26,19 @@ textarea{width:100%;min-height:72px;padding:8px;font-size:16px;border:1px solid 
 .last{background:none;border:0;padding:0;font-size:13px;line-height:1.2;color:var(--soft)}.last:not(:disabled){text-decoration:underline;color:var(--teal)}.lr{display:block;text-align:center;font-size:13px;color:var(--soft)}
 .scroll{overflow-x:auto}table{border-collapse:collapse;width:100%;font-size:14px}th,td{border:1px solid var(--line);padding:7px 8px;text-align:center;white-space:nowrap}
 th:first-child{position:sticky;left:0;text-align:left;background:var(--bg);white-space:normal;width:40vw;max-width:220px;min-width:130px;font-weight:600}tr.alt th:first-child,tr.alt td{background:var(--alt)}tr.hd th{background:#0c0c0c!important;color:#fff}#empty{padding:28px 16px;margin:0}
+.huge{font:800 52px/1 var(--cond);margin:4px 0 12px!important}.huge span{font:600 17px system-ui,sans-serif;margin-left:8px}.neg{color:var(--warn)}.bar{position:relative;height:14px;margin:0 0 12px;border-radius:3px;background:var(--alt)}.bar i{position:absolute;inset:0 auto 0 0;border-radius:3px;background:var(--teal)}.bar.over i{background:var(--warn)}.bar.part i{opacity:.45}.bar u{position:absolute;top:-3px;bottom:-3px;width:2px;margin-left:-2px;background:var(--ink)}.days{display:grid;grid-template-columns:34px 1fr 84px;gap:10px 8px;align-items:center;font-size:15px;margin:8px 0 12px}.days .bar{margin:0}.num{text-align:right;font-variant-numeric:tabular-nums}.key{font-size:14px;color:var(--soft)}
 #dock{position:fixed;inset:auto 0 0;background:#0c0c0c;color:#fff;border-top:3px solid #35c4d0}#dock>div{padding:8px 16px;display:flex;gap:8px;align-items:center}#count{flex:1;font-weight:600;line-height:1.2}#dock button{background:none;color:#fff;border:2px solid #6b7577;padding:0 12px;font-weight:600}#clock{font:800 32px var(--cond);min-width:58px;text-align:right}#clock.up{color:#35c4d0}
 </style></head><body>
 <section class="card" id="gate" hidden><h1>Private code</h1><p>Enter the code to open this app.</p><input id="code" type="password" autocomplete="off" autocapitalize="characters" aria-label="Private code"><button class="big" id="open">Open</button><p id="gmsg" role="alert"></p></section>
 <div id="app" hidden>
-<header><div><h1 id="title"></h1><p id="when"></p><select id="pick" aria-label="Choose a workout"></select><div class="tabs"><button id="tabToday" aria-pressed="true">Today</button><button id="tabSheet" aria-pressed="false">Last five sessions</button></div></div></header>
+<header><div><h1 id="title"></h1><p id="when"></p><select id="pick" aria-label="Choose a workout"></select><div class="tabs"><button id="tabToday" aria-pressed="true">Workout</button><button id="tabProg" aria-pressed="false">Progress</button><button id="tabSheet" aria-pressed="false">Last five</button></div></div></header>
 <main><p id="msg" role="status" hidden></p>
 <section class="card" id="nextday" hidden><h2>How did you feel the next morning?</h2><p id="ndwhen"></p><div class="pain" id="ndpain"></div><button class="big" id="ndsave">Save</button></section>
 <div id="today"><section class="card" id="none" hidden><p>No workout sheet for today. Pick another one above if you want to train.</p></section><div id="blocks"></div>
 <div id="after"><section class="card"><h2>Soreness during the workout</h2><p>0 is none, 10 is the worst. Stop an exercise that goes above 3.</p><div class="pain" id="pain"></div></section>
 <section class="card"><h2><label for="notes">Notes</label></h2><textarea id="notes" maxlength="900" placeholder="Seat setting, band color, anything that felt off"></textarea><button class="big" id="finish">Finish workout</button></section></div>
 <section class="card"><button class="plain" id="forget">Remove code from this phone</button></section></div>
+<div id="prog" hidden></div>
 <div id="sheet" hidden><p id="empty">Finished sets show up here, one column per workout day.</p><div class="scroll"><table id="tbl"></table></div></div></main>
 <div id="dock"><div><span id="count"></span><span id="clock" role="timer" hidden></span></div></div>
 </div><script src="config.js"></script><script src="app.js"></script></body></html>

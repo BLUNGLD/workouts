@@ -123,10 +123,33 @@ $("blocks").addEventListener("click", e => { const h = e.target.closest("[data-h
 $("blocks").addEventListener("click", e => { const b = e.target.closest(".last"); if (!b?._h) return; const r = rows.find(r => r.key === b.dataset.last); r.f.forEach(f => assign(cur, r.key + f, b._h.vals[r.key + f])); change(); });
 $("pain").addEventListener("change", e => { assign(cur, "during_" + e.target.dataset.j, num(e.target.value)); change(); });
 $("notes").addEventListener("input", e => { assign(cur, "notes", e.target.value); change(); });
-$("finish").onclick = () => { assign(cur, "done", cur.done === "yes" ? null : "yes"); change(); if (cur.done) tab(true); };
+$("finish").onclick = () => { assign(cur, "done", cur.done === "yes" ? null : "yes"); change(); if (cur.done) tab("sheet"); };
 $("ndsave").onclick = () => { const l = past()[0], v = { ...l.vals }; let any = 0; $("ndpain").querySelectorAll("select").forEach(s => { if (s.value !== "") { v["next_" + s.dataset.j] = +s.value; any = 1; } }); if (!any) return say("Pick at least one number first."); say(""); queue(l.id, v); paint(); };
-const tab = s => { $("today").hidden = s; $("sheet").hidden = !s; $("tabSheet").setAttribute("aria-pressed", s); $("tabToday").setAttribute("aria-pressed", !s); scrollTo(0, 0); };
-$("tabToday").onclick = () => tab(false); $("tabSheet").onclick = () => tab(true); $("pick").onchange = e => show(e.target.value);
+const TABS = { today: "tabToday", prog: "tabProg", sheet: "tabSheet" };
+let view = "today";
+const tab = v => { view = v; for (const [k, b] of Object.entries(TABS)) { $(k).hidden = k !== v; $(b).setAttribute("aria-pressed", k === v); } $("dock").hidden = v !== "today" || !W; $("pick").hidden = v === "prog"; if (v === "prog") progress(); scrollTo(0, 0); };
+for (const [k, b] of Object.entries(TABS)) $(b).onclick = () => { tab(k); if (k === "prog") wake(); };
+
+// The Schedule tab's Progress line: targets # days # other exercise
+function progress() {
+  const raw = (data.schedule || []).find(s => s.Day === "Progress")?.Note || "", [t = "", d = "", x = ""] = raw.split("#"), n = v => v === "" || v == null ? null : +String(v).replace(/,/g, "");
+  const [base, protein, stepGoal, goal, plan] = t.split("|").map(n), days = {}, cal = v => Math.round(Math.abs(v)).toLocaleString("en-US");
+  d.split(";").filter(Boolean).forEach(l => { const f = l.split("|"); days[f[0]] = { eaten: n(f[1]), protein: n(f[2]), steps: Math.max(n(f[3]) || 0, n(f[4]) || 0) || null, earned: n(f[5]) || 0, budget: n(f[6]), weight: n(f[7]), workout: f[8], partial: f[9] === "Partial" }; });
+  const [y, m, dd] = today.split("-").map(Number), sun = new Date(y, m - 1, dd - new Date(y, m - 1, dd).getDay());
+  const week = Array.from({ length: 7 }, (_, i) => { const k = dayKey(new Date(sun.getFullYear(), sun.getMonth(), sun.getDate() + i)); return { k, ...(days[k] || {}) }; });
+  const now = days[today] || {}, budget = now.budget ?? base, eaten = now.eaten || 0, left = budget - eaten, full = week.filter(w => w.k < today && w.eaten && !w.partial), sum = full.reduce((q, w) => q + w.budget - w.eaten, 0);
+  const did = week.filter(w => w.workout), st = week.filter(w => w.steps && w.k < today), avg = st.length ? Math.round(st.reduce((q, w) => q + w.steps, 0) / st.length) : null, other = x.split(";").filter(Boolean).map(l => l.split("|")).filter(f => f[0] >= week[0].k && f[0] <= week[6].k);
+  const wt = Object.entries(days).filter(([, w]) => w.weight).sort((p, q) => p[0] < q[0] ? -1 : 1).map(([k, w]) => ({ k, w: w.weight })), last = wt.at(-1), bar = (v, max, over) => `<div class="bar${over ? " over" : ""}"><i style="width:${Math.min(100, Math.max(0, v / max * 100)).toFixed(1)}%"></i></div>`;
+  if (base == null || isNaN(base)) return $("prog").innerHTML = `<section class="card"><p>Progress shows up here after your log next loads.</p></section>`;
+  const top = Math.max(...week.map(w => Math.max(w.eaten || 0, w.budget || base)));
+  $("prog").innerHTML = `<section class="card"><h2>Today</h2><p class="huge${left < 0 ? " neg" : ""}">${cal(left)}<span>calories ${left < 0 ? "over" : "left"}</span></p>${bar(eaten, budget, left < 0)}
+<p>${cal(eaten)} eaten of ${cal(budget)}. That's ${cal(base)} to start plus ${cal(now.earned || 0)} earned from movement.${now.partial ? " Today is only partly logged, so it won't count toward the week." : ""}</p>
+<p><b>Protein:</b> ${now.protein || 0} of ${protein} g</p>${bar(now.protein || 0, protein)}<p><b>Steps:</b> ${(now.steps || 0).toLocaleString("en-US")} of ${stepGoal.toLocaleString("en-US")}, as of your last update</p>${bar(now.steps || 0, stepGoal)}</section>
+<section class="card"><h2>Calories this week</h2>${full.length ? `<p class="huge${sum < 0 ? " neg" : ""}">${cal(sum)}<span>${sum < 0 ? "over" : "under"} through yesterday</span></p><p>Adds up ${full.length} fully logged ${full.length === 1 ? "day" : "days"}.</p>` : `<p>Your running total starts after the first fully logged day.</p>`}
+<div class="days">${week.map(w => { const o = w.eaten && w.budget - w.eaten; return `<span>${nice(w.k, { weekday: "short" })}</span><div class="bar${o < 0 ? " over" : ""}${w.partial ? " part" : ""}"><i style="width:${((w.eaten || 0) / top * 100).toFixed(1)}%"></i><u style="left:${((w.budget || base) / top * 100).toFixed(1)}%"></u></div><span class="num">${!w.eaten ? "" : w.partial ? "partial" : cal(o) + (o < 0 ? " over" : w.k === today ? " left" : " under")}</span>`; }).join("")}</div><p class="key">The line on each bar is that day's budget.</p></section>
+<section class="card"><h2>Exercise this week</h2><p class="huge">${did.length}<span>of ${plan} strength workouts</span></p>${bar(did.length, plan)}${did.map(w => `<p>${nice(w.k, { weekday: "short" })}: ${esc(w.workout)}</p>`).join("")}${other.map(f => `<p>${nice(f[0], { weekday: "short" })}: ${esc(f[1])}, ${esc(f[2])} min${+f[3] ? ", " + cal(+f[3]) + " calories" : ""}</p>`).join("")}<p><b>Average steps:</b> ${avg == null ? "starts tomorrow" : avg.toLocaleString("en-US") + " of " + stepGoal.toLocaleString("en-US")}</p></section>
+<section class="card"><h2>Weight</h2>${last ? `<p class="huge">${last.w}<span>lb on ${nice(last.k, { month: "short", day: "numeric" })}</span></p><p>${last.w > goal ? (last.w - goal).toFixed(1) + " lb to your goal of " + goal : "At your goal of " + goal}.${wt.length > 1 ? ` ${Math.abs(last.w - wt[0].w).toFixed(1)} lb ${last.w <= wt[0].w ? "down" : "up"} since ${nice(wt[0].k, { month: "short", day: "numeric" })}.` : ""}</p>` : "<p>No weigh-ins yet.</p>"}</section>`;
+} $("pick").onchange = e => show(e.target.value);
 let end = 0, iv; const tick = () => { const s = Math.max(0, Math.ceil((end - Date.now()) / 1000)); $("clock").textContent = s ? Math.floor(s / 60) + ":" + pad(s % 60) : "Time's up"; $("clock").classList.toggle("up", !s); if (!s) clearInterval(iv); };
 document.addEventListener("click", e => { const s = e.target.closest("[data-s]")?.dataset.s; if (s) { $("clock").hidden = false; end = Date.now() + s * 1000; clearInterval(iv); iv = setInterval(tick, 250); tick(); } });
 let sure = 0; $("forget").onclick = e => { if (!sure) { sure = 1; e.target.textContent = Object.keys(pend).length ? "Some sets aren't in your log yet. Tap again to remove anyway" : "Tap again to remove"; return; } ["code", "data", "pend"].forEach(k => put(k, null)); location.reload(); };
@@ -144,7 +167,7 @@ $("code").addEventListener("keydown", e => { if (e.key === "Enter") $("open").cl
 async function wake() { // opened, or back from the background
   if (!code || !data) return;
   if (today !== dayKey()) { today = dayKey(); start(); }
-  try { const typing = document.activeElement === $("notes"), before = wid; const ok = !Object.keys(pend).length && await refresh(); if (ok && !Object.keys(pend).length && !typing && before === wid) show(wid || sched()["Workout ID"] || ""); } catch { say("The private code was changed. Remove it below and enter the new one."); }
+  try { const typing = document.activeElement === $("notes"), before = wid; const ok = !Object.keys(pend).length && await refresh(); if (ok && !Object.keys(pend).length && !typing && before === wid) { show(wid || sched()["Workout ID"] || ""); if (view !== "today") { $("dock").hidden = true; if (view === "prog") progress(); } } } catch { say("The private code was changed. Remove it below and enter the new one."); }
   flush();
 }
 if (code && data) { start(); wake(); } else gate();
