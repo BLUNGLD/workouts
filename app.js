@@ -25,10 +25,11 @@ function build(plan) {
     const w = all[p["Workout ID"]] ??= { id: p["Workout ID"], title: p.Workout, blocks: [], joints: [] };
     if (p.Type === "soreness") { w.joints.push([p["Exercise ID"], p.Exercise]); continue; }
     let b = w.blocks.at(-1);
-    if (!b || b.t !== p.Block) w.blocks.push(b = { t: p.Block, x: [] });
-    let x = b.x.at(-1);
-    if (!x || x.id !== p["Exercise ID"]) b.x.push(x = { id: p["Exercise ID"], n: p.Exercise, kind: WEIGHTS[p.Type] ? p.Type : "reps", side: /^y/i.test(p["Each side"]), how: p["How to"], sets: [] });
-    x.sets.push(p.Target);
+    if (!b || b.t !== p.Block) w.blocks.push(b = { t: p.Block, x: [], o: [] });
+    b.how ||= p["Block note"];
+    let x = b.x.find(x => x.id === p["Exercise ID"]); // a super set's lines alternate, in the order they are done
+    if (!x) b.x.push(x = { id: p["Exercise ID"], n: p.Exercise, kind: WEIGHTS[p.Type] ? p.Type : "reps", side: /^y/i.test(p["Each side"]), how: p["How to"], sets: [] });
+    b.o.push({ x, i: x.sets.length, w: p.Weight, rest: p["Rest after"] }); x.sets.push(p.Target);
   }
   return all;
 }
@@ -47,8 +48,14 @@ function show(id) {
   $("title").textContent = W ? W.title : s.Title || "Rest day"; $("when").textContent = nice(today) + (W && id === s["Workout ID"] && s.Note ? ", " + s.Note : "");
   $("none").hidden = !!W; $("after").hidden = $("dock").hidden = !W; $("blocks").innerHTML = "";
   if (!W) { $("nextday").hidden = true; $("tbl").innerHTML = ""; $("empty").hidden = false; return; }
-  W.blocks.forEach(b => b.x.forEach((x, xi) => x.sets.forEach((t, i) => rows.push({ b, x, i, t, alt: xi % 2, key: x.id + "_" + (i + 1), f: x.side ? ["L", "R"] : [""] }))));
-  $("blocks").innerHTML = W.blocks.map(b => `<section class="block"><h2>${esc(b.t)}</h2>${b.x.map((x, xi) => `<div class="ex${xi % 2 ? " alt" : ""}">${x.how ? `<details><summary>How to: ${esc(x.n)}</summary><p>${esc(x.how)}</p></details>` : ""}${rows.filter(r => r.x === x).map(r => `<div class="row"><b>${esc(x.n)} - ${esc(r.t)}</b><button class="last" data-last="${esc(r.key)}" disabled></button><div class="${x.side ? "two" : ""}">${r.f.map(f => `<div>${f && !r.i ? `<span class="lr">${f === "L" ? "Left" : "Right"}</span>` : ""}<select data-k="${esc(r.key + f)}" aria-label="${esc(x.n)} set ${r.i + 1}${f ? (f === "L" ? " left" : " right") : ""}, ${x.kind === "reps" ? "reps" : "pounds"}">${opts(WEIGHTS[x.kind], x.kind === "reps" ? "reps" : "lb")}</select></div>`).join("")}</div></div>`).join("")}</div>`).join("")}</section>`).join("");
+  W.blocks.forEach(b => b.o.forEach(({ x, i, w, rest }) => rows.push({ b, x, i, t: x.sets[i], w, rest, alt: b.x.indexOf(x) % 2, key: x.id + "_" + (i + 1), f: x.side ? ["L", "R"] : [""] })));
+  const field = (r, f) => `<div>${f ? `<span class="lr">${f === "L" ? "Left" : "Right"}</span>` : ""}<select data-k="${esc(r.key + f)}" aria-label="${esc(r.x.n)} set ${r.i + 1}${f ? (f === "L" ? " left" : " right") : ""}, ${r.x.kind === "reps" ? "reps" : "pounds"}">${opts(WEIGHTS[r.x.kind], r.x.kind === "reps" ? "reps" : "lb")}</select></div>`;
+  const rest = (r, n) => { // what to do after a set: r.rest is seconds, 0 is go straight on, blank says nothing
+    if (r.rest == null || r.rest === "" || !isFinite(r.rest)) return "";
+    const next = !n ? "" : n.b !== r.b ? "the next block" : n.x !== r.x ? n.x.n : "the next set";
+    return +r.rest ? `<button class="rest" data-s="${+r.rest}"><b>Rest ${+r.rest} seconds</b><span>Tap to start timer</span></button>` : `<p class="go"><b>No rest.</b> ${next ? "Go straight to " + esc(next) : ""}</p>`;
+  };
+  $("blocks").innerHTML = W.blocks.map(b => `<section class="block"><h2>${esc(b.t)}</h2>${b.how ? `<p class="note">${esc(b.how)}</p>` : ""}${b.x.filter(x => x.how).map(x => `<details><summary>How to: ${esc(x.n)}</summary><p>${esc(x.how)}</p></details>`).join("")}${rows.map((r, i) => r.b !== b ? "" : `${b.x.length > 1 && r.x === b.x[0] ? `<h3>Round ${r.i + 1} of ${r.x.sets.length}</h3>` : ""}<div class="row${r.alt ? " alt" : ""}"><b>${esc(r.x.n)} - ${esc(r.t)}${r.w ? `<small>${esc(r.w)}</small>` : ""}</b><button class="last" data-last="${esc(r.key)}" disabled></button><div class="${r.x.side ? "two" : ""}">${r.f.map(f => field(r, f)).join("")}</div></div>${rest(r, rows[i + 1])}`).join("")}</section>`).join("");
   $("pain").innerHTML = painHTML("during"); $("ndpain").innerHTML = painHTML("next");
   cur = { ...(merged()[wid + "_" + today] || {}) };
   paint();
@@ -106,7 +113,7 @@ $("ndsave").onclick = () => { const l = past()[0], v = { ...l.vals }; let any = 
 const tab = s => { $("today").hidden = s; $("sheet").hidden = !s; $("tabSheet").setAttribute("aria-pressed", s); $("tabToday").setAttribute("aria-pressed", !s); scrollTo(0, 0); };
 $("tabToday").onclick = () => tab(false); $("tabSheet").onclick = () => tab(true); $("pick").onchange = e => show(e.target.value);
 let end = 0, iv; const tick = () => { const s = Math.max(0, Math.ceil((end - Date.now()) / 1000)); $("clock").textContent = s ? Math.floor(s / 60) + ":" + pad(s % 60) : "Go"; $("clock").classList.toggle("up", !s); if (!s) clearInterval(iv); };
-$("dock").addEventListener("click", e => { const s = e.target.dataset.s; if (s) { end = Date.now() + s * 1000; clearInterval(iv); iv = setInterval(tick, 250); tick(); } });
+document.addEventListener("click", e => { const s = e.target.closest("[data-s]")?.dataset.s; if (s) { end = Date.now() + s * 1000; clearInterval(iv); iv = setInterval(tick, 250); tick(); } });
 let sure = 0; $("forget").onclick = e => { if (!sure) { sure = 1; e.target.textContent = Object.keys(pend).length ? "Some sets aren't in your log yet. Tap again to remove anyway" : "Tap again to remove"; return; } ["code", "data", "pend"].forEach(k => put(k, null)); location.reload(); };
 
 const gate = m => { $("app").hidden = true; $("gate").hidden = false; $("gmsg").textContent = m || ""; };
