@@ -43,13 +43,15 @@ const text = (s, r) => { const v = r.f.map(f => s.vals[r.key + f]); return v.som
 const opts = (a, first) => `<option value="">${first}</option>` + a.map(v => Array.isArray(v) ? `<option value="${v[0]}">${v[1]}</option>` : `<option>${v}</option>`).join("");
 const painHTML = p => joints.map(([k, n]) => `<label for="${p}-${esc(k)}">${esc(n)}<select id="${p}-${esc(k)}" data-j="${esc(k)}">${opts(TEN, "–")}</select></label>`).join("");
 
+let view = "prog", heading = ["", ""];
+const head = () => { const [t, w] = view === "prog" ? ["Progress", nice(today)] : heading; $("title").textContent = t; $("when").textContent = w; };
 function show(id) {
   const all = build(data.plan || []), s = sched();
   wid = id; W = all[id] || null; rows = []; joints = W?.joints || [];
   $("pick").innerHTML = (W ? "" : `<option value="">${esc(s.Title || "Rest day")}</option>`) + Object.values(all).map(w => `<option value="${esc(w.id)}">${esc(w.title)}</option>`).join("");
   $("pick").value = W ? id : "";
-  $("title").textContent = W ? W.title : s.Title || "Rest day"; $("when").textContent = nice(today) + (W && id === s["Workout ID"] && s.Note ? ", " + s.Note : "");
-  $("none").hidden = !!W; $("after").hidden = $("dock").hidden = !W; $("blocks").innerHTML = "";
+  heading = [W ? W.title : s.Title || "Rest day", nice(today) + (W && id === s["Workout ID"] && s.Note ? ", " + s.Note : "")]; head();
+  $("none").hidden = !!W; $("after").hidden = !W; $("dock").hidden = !W || view !== "today"; $("blocks").innerHTML = "";
   if (!W) { $("nextday").hidden = true; $("tbl").innerHTML = ""; $("empty").hidden = false; return; }
   W.blocks.forEach(b => b.o.forEach(({ x, i, w, rest }) => rows.push({ b, x, i, t: x.sets[i], w, rest, alt: b.x.indexOf(x) % 2, key: x.id + "_" + (i + 1), f: x.side ? ["L", "R"] : [""] })));
   const field = (r, f) => `<div>${f ? `<span class="lr">${f === "L" ? "Left" : "Right"}</span>` : ""}<select class="${r.x.kind}" data-k="${esc(r.key + f)}" aria-label="${esc(r.x.n)} set ${r.i + 1}${f ? (f === "L" ? " left" : " right") : ""}, ${UNIT[r.x.kind]}">${opts(WEIGHTS[r.x.kind], UNIT[r.x.kind])}</select></div>`;
@@ -143,7 +145,7 @@ function credit() {
   });
   return Math.round(joules / 4184 / F.eff * F.lower + secs / 60 * F.rate);
 }
-const change = () => { assign(cur, "cal", credit() || null);  queue(wid + "_" + today, cur); paint(); };
+const change = () => { assign(cur, "cal", credit() || null);  queue(wid + "_" + today, cur); put("at", cur.done ? null : { id: wid, t: Date.now() }); paint(); };
 const num = v => v === "" ? null : isNaN(v) ? v : +v, assign = (o, k, v) => { if (v == null || v === "") delete o[k]; else o[k] = v; };
 $("blocks").addEventListener("change", e => { const k = e.target.dataset.k; if (k) { assign(cur, k, num(e.target.value)); change(); } });
 $("blocks").addEventListener("click", e => { const h = e.target.closest("[data-how]"); if (!h) return; const p = $(h.dataset.how); p.hidden = !p.hidden; h.setAttribute("aria-expanded", !p.hidden); });
@@ -153,8 +155,7 @@ $("notes").addEventListener("input", e => { assign(cur, "notes", e.target.value)
 $("finish").onclick = () => { assign(cur, "done", cur.done === "yes" ? null : "yes"); change(); if (cur.done) tab("sheet"); };
 $("ndsave").onclick = () => { const l = past()[0], v = { ...l.vals }; let any = 0; $("ndpain").querySelectorAll("select").forEach(s => { if (s.value !== "") { v["next_" + s.dataset.j] = +s.value; any = 1; } }); if (!any) return say("Pick at least one number first."); say(""); queue(l.id, v); paint(); };
 const TABS = { today: "tabToday", prog: "tabProg", sheet: "tabSheet" };
-let view = "today";
-const tab = v => { view = v; for (const [k, b] of Object.entries(TABS)) { $(k).hidden = k !== v; $(b).setAttribute("aria-pressed", k === v); } $("dock").hidden = v !== "today" || !W; $("pick").hidden = v === "prog"; if (v === "prog") progress(); scrollTo(0, 0); };
+const tab = v => { view = v; for (const [k, b] of Object.entries(TABS)) { $(k).hidden = k !== v; $(b).setAttribute("aria-pressed", k === v); } $("dock").hidden = v !== "today" || !W; $("pick").hidden = v === "prog"; head(); if (v === "prog") progress(); scrollTo(0, 0); };
 for (const [k, b] of Object.entries(TABS)) $(b).onclick = () => { tab(k); if (k === "prog") wake(); };
 
 let mealDay = null; const openMeals = new Set();
@@ -199,10 +200,14 @@ ${L.length ? `<table class="meals"><thead><tr><th></th><td>Cal</td><td>Protein</
 $("pick").onchange = e => show(e.target.value);
 let end = 0, iv; const tick = () => { const s = Math.max(0, Math.ceil((end - Date.now()) / 1000)); $("clock").textContent = s ? Math.floor(s / 60) + ":" + pad(s % 60) : "Time's up"; $("clock").classList.toggle("up", !s); if (!s) clearInterval(iv); };
 document.addEventListener("click", e => { const s = e.target.closest("[data-s]")?.dataset.s; if (s) { $("clock").hidden = false; end = Date.now() + s * 1000; clearInterval(iv); iv = setInterval(tick, 250); tick(); } });
-let sure = 0; $("forget").onclick = e => { if (!sure) { sure = 1; e.target.textContent = Object.keys(pend).length ? "Some sets aren't in your log yet. Tap again to remove anyway" : "Tap again to remove"; return; } ["code", "data", "pend"].forEach(k => put(k, null)); location.reload(); };
+let sure = 0; $("forget").onclick = e => { if (!sure) { sure = 1; e.target.textContent = Object.keys(pend).length ? "Some sets aren't in your log yet. Tap again to remove anyway" : "Tap again to remove"; return; } ["code", "data", "pend", "at"].forEach(k => put(k, null)); location.reload(); };
 
 const gate = m => { $("app").hidden = true; $("gate").hidden = false; $("gmsg").textContent = m || ""; };
-const start = () => { $("gate").hidden = true; $("app").hidden = false; show(sched()["Workout ID"] || ""); };
+const start = () => { $("gate").hidden = true; $("app").hidden = false; 
+  // Opens on Progress, unless a set was logged in the last hour (the phone can reload the page mid-workout) or the link asks for the workout
+  const at = get("at", null), mid = at && dayKey(new Date(at.t)) === today && Date.now() - at.t < 36e5, go = location.hash === "#workout";
+  show(mid ? at.id : sched()["Workout ID"] || ""); tab(mid || go ? "today" : "prog"); if (go) history.replaceState(null, "", "./");
+};
 $("open").onclick = async () => {
   code = $("code").value.toUpperCase().replace(/[^A-Z0-9]/g, ""); if (!code) return;
   $("open").disabled = true; $("gmsg").textContent = "Checking";
@@ -214,7 +219,7 @@ $("code").addEventListener("keydown", e => { if (e.key === "Enter") $("open").cl
 async function wake() { // opened, or back from the background
   if (!code || !data) return;
   if (today !== dayKey()) { today = dayKey(); start(); }
-  try { const typing = document.activeElement === $("notes"), before = wid; const ok = !Object.keys(pend).length && await refresh(); if (ok && !Object.keys(pend).length && !typing && before === wid) { show(wid || sched()["Workout ID"] || ""); if (view !== "today") { $("dock").hidden = true; if (view === "prog") progress(); } } } catch { say("The private code was changed. Remove it below and enter the new one."); }
+  try { const typing = document.activeElement === $("notes"), before = wid; const ok = !Object.keys(pend).length && await refresh(); if (ok && !Object.keys(pend).length && !typing && before === wid) { show(wid || sched()["Workout ID"] || ""); if (view === "prog") progress(); } } catch { say("The private code was changed. Remove it below and enter the new one."); }
   flush();
 }
 if (code && data) { start(); wake(); } else gate();

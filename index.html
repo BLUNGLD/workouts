@@ -39,7 +39,7 @@ th:first-child{position:sticky;left:0;text-align:left;background:var(--bg);white
 </style></head><body>
 <section class="card" id="gate" hidden><h1>Private code</h1><p>Enter the code to open this app.</p><input id="code" type="password" autocomplete="off" autocapitalize="characters" aria-label="Private code"><button class="big" id="open">Open</button><p id="gmsg" role="alert"></p></section>
 <div id="app" hidden>
-<header><div><h1 id="title"></h1><p id="when"></p><select id="pick" aria-label="Choose a workout"></select><div class="tabs"><button id="tabToday" aria-pressed="true">Workout</button><button id="tabProg" aria-pressed="false">Progress</button><button id="tabSheet" aria-pressed="false">Last five</button></div></div></header>
+<header><div><h1 id="title"></h1><p id="when"></p><select id="pick" aria-label="Choose a workout"></select><div class="tabs"><button id="tabProg" aria-pressed="true">Progress</button><button id="tabToday" aria-pressed="false">Workout</button><button id="tabSheet" aria-pressed="false">Last five</button></div></div></header>
 <main><p id="msg" role="status" hidden></p>
 <section class="card" id="nextday" hidden><h2>How did you feel the next morning?</h2><p id="ndwhen"></p><div class="pain" id="ndpain"></div><button class="big" id="ndsave">Save</button></section>
 <div id="today"><section class="card" id="none" hidden><p>No workout sheet for today. Pick another one above if you want to train.</p></section><div id="blocks"></div>
