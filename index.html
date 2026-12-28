@@ -41,8 +41,8 @@ th:first-child{position:sticky;left:0;text-align:left;background:var(--bg);white
 <div id="app" hidden>
 <header><div><h1 id="title"></h1><p id="when"></p><select id="pick" aria-label="Choose a workout"></select><div class="tabs"><button id="tabProg" aria-pressed="true">Progress</button><button id="tabToday" aria-pressed="false">Workout</button><button id="tabSheet" aria-pressed="false">Last five</button></div></div></header>
 <main><p id="msg" role="status" hidden></p>
-<section class="card" id="nextday" hidden><h2>How did you feel the next morning?</h2><p id="ndwhen"></p><div class="pain" id="ndpain"></div><button class="big" id="ndsave">Save</button></section>
-<div id="today"><section class="card" id="none" hidden><p>No workout sheet for today. Pick another one above if you want to train.</p></section><div id="blocks"></div>
+<div id="today"><section class="card" id="nextday" hidden><h2>How did you feel the next morning?</h2><p id="ndwhen"></p><div class="pain" id="ndpain"></div><button class="big" id="ndsave">Save</button></section>
+<section class="card" id="none" hidden><p>No workout sheet for today. Pick another one above if you want to train.</p></section><div id="blocks"></div>
 <div id="after"><section class="card"><h2>Soreness during the workout</h2><p>0 is none, 10 is the worst. Stop an exercise that goes above 3.</p><div class="pain" id="pain"></div></section>
 <section class="card"><h2><label for="notes">Notes</label></h2><textarea id="notes" maxlength="900" placeholder="Seat setting, band color, anything that felt off"></textarea><button class="big" id="finish">Finish workout</button></section></div>
 <section class="card"><button class="plain" id="forget">Remove code from this phone</button></section></div>
