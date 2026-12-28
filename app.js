@@ -12,6 +12,8 @@ const WEIGHTS = { dumbbell: [3, 5, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45], machi
   cord: [["Purple", "Purple (7 lb)"], ["Yellow", "Yellow (10 lb)"], ["Red", "Red (15 lb)"]] }; // lightest first
 const UNIT = { bike: "cal", band: "band", cord: "cord", heel: "lift", reps: "reps", seconds: "sec", machine: "lb", dumbbell: "lb" };
 const SKIP = "Skipped", skipped = (vals, r) => r.f.every(f => vals[r.key + f] === SKIP); // every set can be marked skipped: no calories, never offered as last time
+// In a How to cell, {Name|https://youtube link} becomes a button that opens the video
+const withVideos = t => esc(t).replace(/\s*\{([^{}|]+)\|(https:\/\/(?:www\.)?youtube\.com\/[\w\/?=-]+)\}/g, (_, n, u) => `<a class="vid" href="${u}" target="_blank" rel="noopener noreferrer">\u25B6 ${n}</a>`);
 const TEN = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 let code = get("code", ""), data = get("data", null), pend = get("pend", {}), today = dayKey(), wid = "", W = null, rows = [], joints = [], cur = null, busy = false, tm;
 
@@ -60,7 +62,7 @@ function show(id) {
   const planned = r => r.x.kind !== "reps" && r.x.kind !== "bike" && !/sec/.test(r.t) ? parseInt(r.t) || 0 : 0; // sets that log a weight, band or cord
   // One line per set. The name opens its how-to, and a hold gets its own timer
   const line = (r, i) => { const hold = /^(\d+) sec/.exec(r.t), name = `${esc(r.x.n)} - ${esc(r.t)}`;
-    return `<div class="row"><div>${r.x.how ? `<button class="name" data-how="how${i}" aria-expanded="false" aria-controls="how${i}"><span>${name}</span></button>` : `<b>${name}</b>`}${r.w ? `<small>${esc(r.w)}</small>` : ""}${hold ? `<button class="hold" data-s="${hold[1]}">Start ${hold[1]} sec</button>` : ""}</div><button class="last" data-last="${esc(r.key)}" disabled></button><div class="${r.x.side ? "two" : ""}">${r.f.map(f => field(r, f)).join("")}</div></div>${r.x.how ? `<p class="how" id="how${i}" hidden>${esc(r.x.how)}${planned(r) ? `<label>Reps you did <select data-k="${esc(r.key)}_n">${opts(WEIGHTS.reps, "as planned, " + planned(r))}</select></label>` : ""}</p><p class="did" data-did="${esc(r.key)}" hidden></p>` : ""}`; };
+    return `<div class="row"><div>${r.x.how ? `<button class="name" data-how="how${i}" aria-expanded="false" aria-controls="how${i}"><span>${name}</span></button>` : `<b>${name}</b>`}${r.w ? `<small>${esc(r.w)}</small>` : ""}${hold ? `<button class="hold" data-s="${hold[1]}">Start ${hold[1]} sec</button>` : ""}</div><button class="last" data-last="${esc(r.key)}" disabled></button><div class="${r.x.side ? "two" : ""}">${r.f.map(f => field(r, f)).join("")}</div></div>${r.x.how ? `<p class="how" id="how${i}" hidden>${withVideos(r.x.how)}${planned(r) ? `<label>Reps you did <select data-k="${esc(r.key)}_n">${opts(WEIGHTS.reps, "as planned, " + planned(r))}</select></label>` : ""}</p><p class="did" data-did="${esc(r.key)}" hidden></p>` : ""}`; };
   // What to do after a set: seconds of rest, 0 is go straight on, blank says nothing
   const after = (r, n) => r.rest == null || r.rest === "" || !isFinite(r.rest) || !n ? "" : +r.rest ? `<button class="rest" data-s="${+r.rest}"><b>Rest ${+r.rest} seconds</b><span>Tap to start timer</span></button>` : n.b === r.b && (n.i === r.i || n.x === r.x) ? `<p class="join">then straight into</p>` : `<p class="go">No rest, go straight on</p>`;
   $("blocks").innerHTML = W.blocks.map(b => {
