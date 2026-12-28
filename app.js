@@ -224,6 +224,13 @@ async function wake() { // opened, or back from the background
   flush();
 }
 if (code && data) { start(); wake(); } else gate();
-addEventListener("online", flush); document.addEventListener("visibilitychange", () => { if (!document.hidden) wake(); });
-if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js").catch(() => {});
+addEventListener("online", flush); document.addEventListener("visibilitychange", () => { if (!document.hidden) { renew(); wake(); } });
+// New versions: look for one on opening and on every return. Reload into it at once, but never under a workout or the code screen
+let reg = null, fresh = false;
+const renew = () => { if (fresh && !$("app").hidden && view !== "today") return location.reload(); reg?.update().catch(() => {}); };
+if ("serviceWorker" in navigator && isSecureContext) {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.addEventListener("controllerchange", () => { if (had) { fresh = true; renew(); } });
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then(r => { reg = r; r.update().catch(() => {}); }).catch(() => {});
+}
 }
