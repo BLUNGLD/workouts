@@ -31,7 +31,7 @@ function build(plan) {
     if (!b || b.t !== p.Block) w.blocks.push(b = { t: p.Block, x: [], o: [] });
     b.how ||= p["Block note"];
     let x = b.x.find(x => x.id === p["Exercise ID"]); // a super set's lines alternate, in the order they are done
-    if (!x) b.x.push(x = { id: p["Exercise ID"], n: p.Exercise, kind: WEIGHTS[p.Type] ? p.Type : "reps", side: /^y/i.test(p["Each side"]), how: p["How to"], sets: [] });
+    if (!x) b.x.push(x = { id: p["Exercise ID"], n: p.Exercise, kind: WEIGHTS[p.Type] ? p.Type : "reps", side: /^y/i.test(p["Each side"]), how: p["How to"], sets: [], mv: [p["Load x"], p["Load travel (in)"], p["Body share"], p["Body travel (in)"]].map(z => +z || 0) });
     b.o.push({ x, i: x.sets.length, w: p.Weight, rest: p["Rest after"] }); x.sets.push(p.Target);
   }
   return all;
@@ -53,9 +53,10 @@ function show(id) {
   if (!W) { $("nextday").hidden = true; $("tbl").innerHTML = ""; $("empty").hidden = false; return; }
   W.blocks.forEach(b => b.o.forEach(({ x, i, w, rest }) => rows.push({ b, x, i, t: x.sets[i], w, rest, alt: b.x.indexOf(x) % 2, key: x.id + "_" + (i + 1), f: x.side ? ["L", "R"] : [""] })));
   const field = (r, f) => `<div>${f ? `<span class="lr">${f === "L" ? "Left" : "Right"}</span>` : ""}<select class="${r.x.kind}" data-k="${esc(r.key + f)}" aria-label="${esc(r.x.n)} set ${r.i + 1}${f ? (f === "L" ? " left" : " right") : ""}, ${UNIT[r.x.kind]}">${opts(WEIGHTS[r.x.kind], UNIT[r.x.kind])}</select></div>`;
+  const planned = r => r.x.kind !== "reps" && !/sec/.test(r.t) ? parseInt(r.t) || 0 : 0; // sets that log a weight, band or cord
   // One line per set. The name opens its how-to, and a hold gets its own timer
   const line = (r, i) => { const hold = /^(\d+) sec/.exec(r.t), name = `${esc(r.x.n)} - ${esc(r.t)}`;
-    return `<div class="row"><div>${r.x.how ? `<button class="name" data-how="how${i}" aria-expanded="false" aria-controls="how${i}"><span>${name}</span></button>` : `<b>${name}</b>`}${r.w ? `<small>${esc(r.w)}</small>` : ""}${hold ? `<button class="hold" data-s="${hold[1]}">Start ${hold[1]} sec</button>` : ""}</div><button class="last" data-last="${esc(r.key)}" disabled></button><div class="${r.x.side ? "two" : ""}">${r.f.map(f => field(r, f)).join("")}</div></div>${r.x.how ? `<p class="how" id="how${i}" hidden>${esc(r.x.how)}</p>` : ""}`; };
+    return `<div class="row"><div>${r.x.how ? `<button class="name" data-how="how${i}" aria-expanded="false" aria-controls="how${i}"><span>${name}</span></button>` : `<b>${name}</b>`}${r.w ? `<small>${esc(r.w)}</small>` : ""}${hold ? `<button class="hold" data-s="${hold[1]}">Start ${hold[1]} sec</button>` : ""}</div><button class="last" data-last="${esc(r.key)}" disabled></button><div class="${r.x.side ? "two" : ""}">${r.f.map(f => field(r, f)).join("")}</div></div>${r.x.how ? `<p class="how" id="how${i}" hidden>${esc(r.x.how)}${planned(r) ? `<label>Reps you did <select data-k="${esc(r.key)}_n">${opts(WEIGHTS.reps, "as planned, " + planned(r))}</select></label>` : ""}</p><p class="did" data-did="${esc(r.key)}" hidden></p>` : ""}`; };
   // What to do after a set: seconds of rest, 0 is go straight on, blank says nothing
   const after = (r, n) => r.rest == null || r.rest === "" || !isFinite(r.rest) || !n ? "" : +r.rest ? `<button class="rest" data-s="${+r.rest}"><b>Rest ${+r.rest} seconds</b><span>Tap to start timer</span></button>` : n.b === r.b && (n.i === r.i || n.x === r.x) ? `<p class="join">then straight into</p>` : `<p class="go">No rest, go straight on</p>`;
   $("blocks").innerHTML = W.blocks.map(b => {
@@ -77,6 +78,7 @@ function show(id) {
 function paint() {
   const set = (s, v) => { v = v == null ? "" : String(v); if (s.value !== v) s.value = v; s.classList.toggle("set", v !== ""); };
   document.querySelectorAll("[data-k]").forEach(s => set(s, cur[s.dataset.k]));
+  document.querySelectorAll("[data-did]").forEach(p => { const v = cur[p.dataset.did + "_n"]; p.hidden = v == null; p.textContent = v == null ? "" : "You did " + v + (v === 1 ? " rep" : " reps"); });
   $("pain").querySelectorAll("select").forEach(s => set(s, cur["during_" + s.dataset.j]));
   if (document.activeElement !== $("notes")) $("notes").value = cur.notes || "";
   const P = past(), mine = { date: today, vals: cur }, started = rows.some(r => text(mine, r));
@@ -95,6 +97,7 @@ function paint() {
 function toRows(vals) {
   const out = [], add = (k, ex, set, target, side, unit) => { if (vals[k] != null && vals[k] !== "") out.push({ k, ex, set, target, side, v: vals[k], unit }); };
   rows.forEach(r => r.f.forEach(f => add(r.key + f, r.x.n, r.i + 1, r.t, f === "L" ? "Left" : f === "R" ? "Right" : "", UNIT[r.x.kind])));
+  rows.forEach(r => add(r.key + "_n", r.x.n, r.i + 1, r.t, "", "reps done"));
   joints.forEach(([k, n]) => { add("during_" + k, "Soreness: " + n, "", "During", "", "0-10"); add("next_" + k, "Soreness: " + n, "", "Next morning", "", "0-10"); });
   add("cal", "Workout calories", "", "", "", "cal"); add("notes", "Notes", "", "", "", ""); add("done", "Finished", "", "", "", "");
   return out;
@@ -116,13 +119,29 @@ async function refresh() {
   try { const j = await api({ action: "load" }); data = { plan: j.plan, schedule: j.schedule, sessions: j.sessions }; put("data", data); return true; }
   catch (e) { if (e.kind === "code") throw e; return false; }
 }
-// Calories for this workout: the full-workout number, times the share of sets done, times how today compares with the last five sessions
+// The Schedule tab's Progress line: targets # days # other exercise # food
+const num0 = v => v === "" || v == null ? null : +String(v).replace(/,/g, "");
+function feed() {
+  const [t = "", d = "", x = "", m = ""] = ((data.schedule || []).find(s => s.Day === "Progress")?.Note || "").split("#"), list = z => z.split(";").filter(Boolean).map(l => l.split("|")), days = {};
+  const [base, protein, stepGoal, goal, plan, eff, lower, rate, carbs, fat, baseSteps, perStep] = t.split("|").map(num0);
+  list(d).forEach(f => days[f[0]] = { eaten: num0(f[1]), protein: num0(f[2]), final: num0(f[3]), sofar: num0(f[4]), earned: num0(f[5]) || 0, budget: num0(f[6]), weight: num0(f[7]), workout: f[8], partial: f[9] === "Partial", at: f[10] || "" });
+  return { base, protein, stepGoal, goal, plan, eff: eff || .22, lower: lower || 1.33, rate: rate || 1.4, carbs, fat, baseSteps, perStep, days, other: list(x), food: list(m).map(f => ({ date: f[0], meal: f[1], n: f[2], v: f.slice(3, 7).map(z => num0(z) || 0) })) };
+}
+// Calories for this workout: weight times distance for the load and for the body, over muscle efficiency, plus lowering, holds and recovery
+const CORD = { Purple: 7, Yellow: 10, Red: 15 };
 function credit() {
-  const full = +((data.schedule || []).find(s => s.Day === "Progress")?.Note || "").split("#")[0].split("|")[5] || 150, P = past().slice(0, 5);
-  const avg = z => z.reduce((q, v) => q + v, 0) / z.length, nums = (v, r) => r.f.map(f => v[r.key + f]).filter(z => typeof z === "number" && z > 0);
-  const share = rows.reduce((q, r) => q + r.f.filter(f => cur[r.key + f] != null && cur[r.key + f] !== "").length / r.f.length, 0) / rows.length;
-  const ratio = rows.map(r => { const now = nums(cur, r), was = P.map(h => nums(h.vals, r)).filter(z => z.length).map(avg); return !now.length ? null : was.length ? Math.min(2, Math.max(.5, avg(now) / avg(was))) : 1; }).filter(z => z != null);
-  return Math.round(full * share * (ratio.length ? Math.min(1.35, Math.max(.75, avg(ratio))) : 1));
+  const F = feed(), bw = Object.entries(F.days).filter(([, d]) => d.weight).sort().at(-1)?.[1].weight || 200; let joules = 0, secs = 0;
+  rows.forEach(r => {
+    const [lx, lt, bs, bt] = r.x.mv, hold = /^(\d+) sec/.exec(r.t); let any = false;
+    r.f.forEach(f => {
+      const v = cur[r.key + f]; if (v == null || v === "") return; any = true;
+      const reps = hold ? 0 : (r.x.kind === "reps" ? v : cur[r.key + "_n"] ?? (parseInt(r.t) || 0)) * (/each way/.test(r.t) ? 2 : 1), load = r.x.kind === "cord" ? CORD[v] || 0 : typeof v === "number" && UNIT[r.x.kind] === "lb" ? v : 0;
+      joules += reps * 9.81 * .4536 * .0254 * (load * lx * lt + bw * bs * bt);
+      secs += hold ? (r.x.kind === "seconds" ? v : +hold[1]) : reps * 4;
+    });
+    if (any) secs += +r.rest || 0;
+  });
+  return Math.round(joules / 4184 / F.eff * F.lower + secs / 60 * F.rate);
 }
 const change = () => { assign(cur, "cal", credit() || null);  queue(wid + "_" + today, cur); paint(); };
 const num = v => v === "" ? null : isNaN(v) ? v : +v, assign = (o, k, v) => { if (v == null || v === "") delete o[k]; else o[k] = v; };
@@ -138,26 +157,44 @@ let view = "today";
 const tab = v => { view = v; for (const [k, b] of Object.entries(TABS)) { $(k).hidden = k !== v; $(b).setAttribute("aria-pressed", k === v); } $("dock").hidden = v !== "today" || !W; $("pick").hidden = v === "prog"; if (v === "prog") progress(); scrollTo(0, 0); };
 for (const [k, b] of Object.entries(TABS)) $(b).onclick = () => { tab(k); if (k === "prog") wake(); };
 
-// The Schedule tab's Progress line: targets # days # other exercise
+let mealDay = null;
 function progress() {
-  const raw = (data.schedule || []).find(s => s.Day === "Progress")?.Note || "", [t = "", d = "", x = ""] = raw.split("#"), n = v => v === "" || v == null ? null : +String(v).replace(/,/g, "");
-  const [base, protein, stepGoal, goal, plan] = t.split("|").map(n), days = {}, cal = v => Math.round(Math.abs(v)).toLocaleString("en-US");
-  d.split(";").filter(Boolean).forEach(l => { const f = l.split("|"); days[f[0]] = { eaten: n(f[1]), protein: n(f[2]), steps: Math.max(n(f[3]) || 0, n(f[4]) || 0) || null, earned: n(f[5]) || 0, budget: n(f[6]), weight: n(f[7]), workout: f[8], partial: f[9] === "Partial" }; });
-  const [y, m, dd] = today.split("-").map(Number), sun = new Date(y, m - 1, dd - new Date(y, m - 1, dd).getDay());
-  const week = Array.from({ length: 7 }, (_, i) => { const k = dayKey(new Date(sun.getFullYear(), sun.getMonth(), sun.getDate() + i)); return { k, ...(days[k] || {}) }; });
-  const now = days[today] || {}, budget = now.budget ?? base, eaten = now.eaten || 0, left = budget - eaten, full = week.filter(w => w.k < today && w.eaten && !w.partial), sum = full.reduce((q, w) => q + w.budget - w.eaten, 0);
-  const did = week.filter(w => w.workout), st = week.filter(w => w.steps && w.k < today), avg = st.length ? Math.round(st.reduce((q, w) => q + w.steps, 0) / st.length) : null, other = x.split(";").filter(Boolean).map(l => l.split("|")).filter(f => f[0] >= week[0].k && f[0] <= week[6].k);
-  const wt = Object.entries(days).filter(([, w]) => w.weight).sort((p, q) => p[0] < q[0] ? -1 : 1).map(([k, w]) => ({ k, w: w.weight })), last = wt.at(-1), bar = (v, max, over) => `<div class="bar${over ? " over" : ""}"><i style="width:${Math.min(100, Math.max(0, v / max * 100)).toFixed(1)}%"></i></div>`;
+  const F = feed(), { base, protein, stepGoal, goal, plan, days } = F, cal = v => Math.round(Math.abs(v)).toLocaleString("en-US"), sign = v => (Math.round(v) < 0 ? "−" : "+") + cal(v);
   if (base == null || isNaN(base)) return $("prog").innerHTML = `<section class="card"><p>Progress shows up here after your log next loads.</p></section>`;
-  const top = Math.max(...week.map(w => Math.max(w.eaten || 0, w.budget || base)));
-  $("prog").innerHTML = `<section class="card"><h2>Today</h2><p class="huge${left < 0 ? " neg" : ""}">${cal(left)}<span>calories ${left < 0 ? "over" : "left"}</span></p>${bar(eaten, budget, left < 0)}
-<p>${cal(eaten)} eaten of ${cal(budget)}. That's ${cal(base)} to start plus ${cal(now.earned || 0)} earned from movement.${now.partial ? " Today is only partly logged, so it won't count toward the week." : ""}</p>
-<p><b>Protein:</b> ${now.protein || 0} of ${protein} g</p>${bar(now.protein || 0, protein)}<p><b>Steps:</b> ${(now.steps || 0).toLocaleString("en-US")} of ${stepGoal.toLocaleString("en-US")}, as of your last update</p>${bar(now.steps || 0, stepGoal)}</section>
+  const [y, m, dd] = today.split("-").map(Number), sun = new Date(y, m - 1, dd - new Date(y, m - 1, dd).getDay()), short = k => nice(k, { weekday: "short" });
+  const week = Array.from({ length: 7 }, (_, i) => { const k = dayKey(new Date(sun.getFullYear(), sun.getMonth(), sun.getDate() + i)); return { k, ...(days[k] || {}) }; });
+  const now = days[today] || {}, titles = build(data.plan || []), moves = [];
+  // Steps count against a 3,000-step day spread from 7 AM to 10 PM, so early in the day being behind takes a little away
+  const steps = now.final ?? now.sofar;
+  if (steps != null) {
+    const [hh, mm] = now.at.split(":").map(Number), timed = now.final == null && now.at !== "" && !isNaN(hh), pace = F.baseSteps * (timed ? Math.min(1, Math.max(0, (hh + (mm || 0) / 60 - 7) / 15)) : 1), d = steps - pace, credit = (timed || now.final != null ? d : Math.max(0, d)) * F.perStep;
+    moves.push([`${steps.toLocaleString("en-US")} steps${timed ? " by " + ((hh + 11) % 12 + 1) + ":" + pad(mm || 0) + (hh < 12 ? " AM" : " PM") : ""}`, credit, timed ? `${cal(d)} ${d < 0 ? "behind" : "ahead of"} a ${F.baseSteps.toLocaleString("en-US")}-step day's pace` : `Your budget already includes ${F.baseSteps.toLocaleString("en-US")}`]);
+  }
+  Object.entries(merged()).filter(([id, v]) => id.endsWith("_" + today) && v.cal).forEach(([id, v]) => moves.push([titles[id.slice(0, -11)]?.title || "Workout", v.cal, v.done === "yes" ? "Finished" : "In progress"]));
+  F.other.filter(f => f[0] === today && +f[3]).forEach(f => moves.push([f[1], +f[3], f[2] + " min"]));
+  const bonus = Math.round(moves.reduce((q, z) => q + z[1], 0)), eaten = now.eaten || 0, food = base - eaten, left = food + bonus, top = Math.max(base, base + bonus, eaten), pc = v => (Math.max(0, v) / top * 100).toFixed(1) + "%";
+  const bar = (v, max, over) => `<div class="bar${over ? " over" : ""}"><i style="width:${Math.min(100, Math.max(0, v / max * 100)).toFixed(1)}%"></i></div>`;
+  const full = week.filter(w => w.k < today && w.eaten && !w.partial), sum = full.reduce((q, w) => q + w.budget - w.eaten, 0), wtop = Math.max(...week.map(w => Math.max(w.eaten || 0, w.budget || base)));
+  const did = week.filter(w => w.workout), st = week.filter(w => w.final && w.k < today), avg = st.length ? Math.round(st.reduce((q, w) => q + w.final, 0) / st.length) : null, other = F.other.filter(f => f[0] >= week[0].k && f[0] <= week[6].k);
+  const wt = Object.entries(days).filter(([, w]) => w.weight).sort((p, q) => p[0] < q[0] ? -1 : 1).map(([k, w]) => ({ k, w: w.weight })), last = wt.at(-1);
+  const add = L => L.reduce((q, z) => q.map((v, i) => v + z.v[i]), [0, 0, 0, 0]), T = add(F.food.filter(f => f.date === today)), macro = (n, v, max) => `<div><b>${n}</b><span>${Math.round(v)} of ${max} g</span>${bar(v, max)}</div>`;
+  // Meals, one day at a time
+  const list = [...new Set([...F.food.map(f => f.date), today])].sort(); if (!list.includes(mealDay)) mealDay = today;
+  const at = list.indexOf(mealDay), L = F.food.filter(f => f.date === mealDay), order = ["Breakfast", "Lunch", "Dinner", "Snack"], names = [...new Set(L.map(f => f.meal))].sort((p, q) => (order.indexOf(p) + 9) % 9 - (order.indexOf(q) + 9) % 9), tr = (n, v, c) => `<tr class="${c}"><th>${esc(n)}</th>${v.map(z => `<td>${Math.round(z).toLocaleString("en-US")}</td>`).join("")}</tr>`;
+  $("prog").innerHTML = `<section class="card"><h2>Today</h2><p class="huge${left < 0 ? " neg" : ""}">${cal(left)}<span>calories ${left < 0 ? "over" : "left"}</span></p>
+<div class="eq"><div><b class="${food < 0 ? "neg" : ""}">${food < 0 ? "−" : ""}${cal(food)}</b><span>${food < 0 ? "over" : "left"} before exercise</span></div><div class="${bonus < 0 ? "minus" : "plus"}"><b>${sign(bonus)}</b><span>from movement</span></div></div>
+<div class="bar tall${left < 0 ? " over" : ""}"><em class="${bonus < 0 ? "lost" : ""}" style="left:${pc(Math.min(base, base + bonus))};width:${pc(Math.abs(bonus))}"></em><i style="width:${pc(eaten)}"></i></div><p class="key">Solid is the ${cal(eaten)} you've eaten. ${bonus ? `The striped end is ${bonus < 0 ? "what low movement takes away" : "your movement bonus"}.` : `The full bar is your ${cal(base)} budget.`}</p>
+${moves.map(z => `<div class="move"><span>${esc(z[0])}<small>${esc(z[2])}</small></span><b class="${Math.round(z[1]) < 0 ? "neg" : ""}">${sign(z[1])}</b></div>`).join("") || `<p>No steps or exercise logged yet today.</p>`}
+<div class="macros">${macro("Protein", T[1], protein)}${macro("Carbs", T[2], F.carbs)}${macro("Fat", T[3], F.fat)}</div>${now.partial ? `<p class="key">Today is marked partly logged, so it won't count toward the week.</p>` : ""}</section>
+<section class="card"><div class="dayhead"><button id="mealPrev" aria-label="Earlier day" ${at ? "" : "disabled"}>‹</button><h2>Meals ${mealDay === today ? "today" : nice(mealDay, { weekday: "short", month: "short", day: "numeric" })}</h2><button id="mealNext" aria-label="Later day" ${at < list.length - 1 ? "" : "disabled"}>›</button></div>
+${L.length ? `<table class="meals"><thead><tr><th></th><td>Cal</td><td>Protein</td><td>Carbs</td><td>Fat</td></tr></thead><tbody>${names.map(n => { const Z = L.filter(f => f.meal === n); return tr(n, add(Z).map(v => v), "meal") + Z.map(f => tr(f.n, f.v, "")).join(""); }).join("")}${tr("Day total", add(L), "total")}</tbody></table>` : `<p>Nothing logged yet.</p>`}</section>
 <section class="card"><h2>Calories this week</h2>${full.length ? `<p class="huge${sum < 0 ? " neg" : ""}">${cal(sum)}<span>${sum < 0 ? "over" : "under"} through yesterday</span></p><p>Adds up ${full.length} fully logged ${full.length === 1 ? "day" : "days"}.</p>` : `<p>Your running total starts after the first fully logged day.</p>`}
-<div class="days">${week.map(w => { const o = w.eaten && w.budget - w.eaten; return `<span>${nice(w.k, { weekday: "short" })}</span><div class="bar${o < 0 ? " over" : ""}${w.partial ? " part" : ""}"><i style="width:${((w.eaten || 0) / top * 100).toFixed(1)}%"></i><u style="left:${((w.budget || base) / top * 100).toFixed(1)}%"></u></div><span class="num">${!w.eaten ? "" : w.partial ? "partial" : cal(o) + (o < 0 ? " over" : w.k === today ? " left" : " under")}</span>`; }).join("")}</div><p class="key">The line on each bar is that day's budget.</p></section>
-<section class="card"><h2>Exercise this week</h2><p class="huge">${did.length}<span>of ${plan} strength workouts</span></p>${bar(did.length, plan)}${did.map(w => `<p>${nice(w.k, { weekday: "short" })}: ${esc(w.workout)}</p>`).join("")}${other.map(f => `<p>${nice(f[0], { weekday: "short" })}: ${esc(f[1])}, ${esc(f[2])} min${+f[3] ? ", " + cal(+f[3]) + " calories" : ""}</p>`).join("")}<p><b>Average steps:</b> ${avg == null ? "starts tomorrow" : avg.toLocaleString("en-US") + " of " + stepGoal.toLocaleString("en-US")}</p></section>
+<div class="days">${week.map(w => { const b = w.k === today ? base + bonus : w.budget || base, o = w.eaten && b - w.eaten; return `<span>${short(w.k)}</span><div class="bar${o < 0 ? " over" : ""}${w.partial ? " part" : ""}"><i style="width:${((w.eaten || 0) / wtop * 100).toFixed(1)}%"></i><u style="left:${Math.min(100, b / wtop * 100).toFixed(1)}%"></u></div><span class="num">${!w.eaten ? "" : w.partial ? "partial" : cal(o) + (o < 0 ? " over" : w.k === today ? " left" : " under")}</span>`; }).join("")}</div><p class="key">The line on each bar is that day's budget.</p></section>
+<section class="card"><h2>Exercise this week</h2><p class="huge">${did.length}<span>of ${plan} strength workouts</span></p>${bar(did.length, plan)}${did.map(w => `<p>${short(w.k)}: ${esc(w.workout)}</p>`).join("")}${other.map(f => `<p>${short(f[0])}: ${esc(f[1])}, ${esc(f[2])} min${+f[3] ? ", " + cal(+f[3]) + " calories" : ""}</p>`).join("")}<p><b>Average steps:</b> ${avg == null ? "starts tomorrow" : avg.toLocaleString("en-US") + " of " + stepGoal.toLocaleString("en-US")}</p></section>
 <section class="card"><h2>Weight</h2>${last ? `<p class="huge">${last.w}<span>lb on ${nice(last.k, { month: "short", day: "numeric" })}</span></p><p>${last.w > goal ? (last.w - goal).toFixed(1) + " lb to your goal of " + goal : "At your goal of " + goal}.${wt.length > 1 ? ` ${Math.abs(last.w - wt[0].w).toFixed(1)} lb ${last.w <= wt[0].w ? "down" : "up"} since ${nice(wt[0].k, { month: "short", day: "numeric" })}.` : ""}</p>` : "<p>No weigh-ins yet.</p>"}</section>`;
-} $("pick").onchange = e => show(e.target.value);
+  $("mealPrev").onclick = () => { mealDay = list[at - 1]; progress(); }; $("mealNext").onclick = () => { mealDay = list[at + 1]; progress(); };
+}
+$("pick").onchange = e => show(e.target.value);
 let end = 0, iv; const tick = () => { const s = Math.max(0, Math.ceil((end - Date.now()) / 1000)); $("clock").textContent = s ? Math.floor(s / 60) + ":" + pad(s % 60) : "Time's up"; $("clock").classList.toggle("up", !s); if (!s) clearInterval(iv); };
 document.addEventListener("click", e => { const s = e.target.closest("[data-s]")?.dataset.s; if (s) { $("clock").hidden = false; end = Date.now() + s * 1000; clearInterval(iv); iv = setInterval(tick, 250); tick(); } });
 let sure = 0; $("forget").onclick = e => { if (!sure) { sure = 1; e.target.textContent = Object.keys(pend).length ? "Some sets aren't in your log yet. Tap again to remove anyway" : "Tap again to remove"; return; } ["code", "data", "pend"].forEach(k => put(k, null)); location.reload(); };
