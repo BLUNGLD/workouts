@@ -172,7 +172,7 @@ $("notes").addEventListener("input", e => { assign(cur, "notes", e.target.value)
 $("finish").onclick = () => { assign(cur, "done", cur.done === "yes" ? null : "yes"); change(); if (cur.done) tab("sheet"); };
 $("ndsave").onclick = () => { const l = past()[0], v = { ...l.vals }; let any = 0; $("ndpain").querySelectorAll("select").forEach(s => { if (s.value !== "") { v["next_" + s.dataset.j] = +s.value; any = 1; } }); if (!any) return say("Pick at least one number first."); say(""); queue(l.id, v); paint(); };
 const TABS = { today: "tabToday", prog: "tabProg", sheet: "tabSheet" };
-const tab = v => { view = v; for (const [k, b] of Object.entries(TABS)) { $(k).hidden = k !== v; $(b).setAttribute("aria-pressed", k === v); } $("dock").hidden = v !== "today" || !W; $("pick").hidden = v === "prog"; head(); if (v === "prog") progress(); scrollTo(0, 0); };
+const tab = v => { view = v; for (const [k, b] of Object.entries(TABS)) { $(k).hidden = k !== v; $(b).setAttribute("aria-pressed", k === v); } $("dock").hidden = v !== "today" || !W; $("pick").hidden = v === "prog"; head(); if (v === "prog") progress(); scrollTo(0, 0); awake(); };
 for (const [k, b] of Object.entries(TABS)) $(b).onclick = () => { tab(k); if (k === "prog") wake(); };
 
 let mealDay = null, movesOpen = false; const openMeals = new Set();
@@ -278,7 +278,7 @@ ${sleepCard(days, Array.from({ length: 7 }, (_, i) => dayKey(new Date(y, m - 1, 
   $("mealPrev").onclick = () => { mealDay = list[at - 1]; progress(); }; $("mealNext").onclick = () => { mealDay = list[at + 1]; progress(); };
 }
 $("pick").onchange = e => show(e.target.value);
-let end = 0, iv; const tick = () => { const s = Math.max(0, Math.ceil((end - Date.now()) / 1000)); $("clock").textContent = s ? Math.floor(s / 60) + ":" + pad(s % 60) : "Time's up"; $("clock").classList.toggle("up", !s); if (!s) { clearInterval(iv); letSleep(); } };
+let end = 0, iv; const tick = () => { const s = Math.max(0, Math.ceil((end - Date.now()) / 1000)); $("clock").textContent = s ? Math.floor(s / 60) + ":" + pad(s % 60) : "Time's up"; $("clock").classList.toggle("up", !s); if (!s) clearInterval(iv); };
 // Three short beeps for the last 3 seconds, then a long one. All are set up when the timer starts, so they stay on time even if the page is slow
 let audio = null, tones = [], lock = null, turn = 0;
 function beeps(s) {
@@ -288,7 +288,7 @@ function beeps(s) {
     const start = Date.now(), set = () => {
       if (mine !== turn) return;
       const t = audio.currentTime + s - (Date.now() - start) / 1000;
-      tones = [[-3, .15, 880], [-2, .15, 880], [-1, .15, 880], [0, .9, 1320]].map(([at, len, hz]) => {
+      tones = [[-3, .15, 880], [-2, .15, 880], [-1, .15, 880], [0, .9, 1320]].filter(z => t + z[0] > audio.currentTime - .1).map(([at, len, hz]) => {
         const o = audio.createOscillator(), g = audio.createGain(), b = Math.max(audio.currentTime, t + at);
         o.type = "square"; o.frequency.value = hz; g.gain.setValueAtTime(0, b); g.gain.linearRampToValueAtTime(.35, b + .01); g.gain.setValueAtTime(.35, b + len - .03); g.gain.linearRampToValueAtTime(0, b + len);
         o.connect(g).connect(audio.destination); o.start(b); o.stop(b + len + .02); return o;
@@ -297,21 +297,31 @@ function beeps(s) {
     audio.state === "running" ? set() : audio.resume().then(set).catch(() => {});
   } catch {}
 }
-// The screen stays on while a timer runs, because a phone that goes to sleep can silence it
-const awake = async () => { try { if (!lock || lock.released) lock = await navigator.wakeLock?.request("screen"); } catch {} }, letSleep = () => { lock?.release().catch(() => {}); lock = null; };
-const run = s => { $("clock").hidden = false; end = Date.now() + s * 1000; beeps(+s); awake(); clearInterval(iv); iv = setInterval(tick, 250); tick(); };
-const halt = () => { clearInterval(iv); end = 0; beeps(0); letSleep(); $("clock").hidden = true; };
+// The screen stays on while the Workout tab is showing, until 20 minutes pass with no touch and no timer
+let touched = Date.now(), asking = false;
+const awake = async () => {
+  const want = view === "today" && W && !document.hidden && !$("app").hidden && (left() || Date.now() - touched < 12e5);
+  if (!want) { lock?.release().catch(() => {}); lock = null; return; }
+  if (asking || lock && !lock.released) return;
+  asking = true; try { lock = await navigator.wakeLock?.request("screen"); } catch {} asking = false;
+};
+document.addEventListener("pointerdown", () => { touched = Date.now(); awake(); }, true); document.addEventListener("visibilitychange", () => awake()); setInterval(awake, 3e4);
+let held = 0; // milliseconds left while paused
+const face = () => { $("clock").classList.toggle("paused", !!held); $("stop").hidden = !held; $("clock").setAttribute("aria-label", held ? "Paused, tap to go on" : "Timer, tap to pause"); };
+const run = s => { held = 0; $("clock").hidden = false; end = Date.now() + s * 1000; beeps(+s); clearInterval(iv); iv = setInterval(tick, 250); tick(); face(); awake(); };
+const pause = () => { if (held || end <= Date.now()) return; held = end - Date.now(); clearInterval(iv); beeps(0); face(); };
+const halt = () => { held = 0; clearInterval(iv); end = 0; beeps(0); $("clock").hidden = true; face(); };
 // A tap while a timer is running asks first, and the timer keeps going behind the question
 let yes = null;
-const ask = (t, sub, ok, then) => { $("askT").textContent = t; $("askS").textContent = sub; $("askY").textContent = ok; yes = then; $("ask").showModal(); };
-const name = b => (b.classList.contains("rest") ? "rest" : "hold"), left = () => end - Date.now() > 0;
+const ask = (t, sub, ok, then, hold) => { $("askP").hidden = !hold || !!held; $("askN").textContent = held ? "Leave it paused" : "Keep it going"; $("askT").textContent = t; $("askS").textContent = sub; $("askY").textContent = ok; yes = then; $("ask").showModal(); };
+const name = b => (b.classList.contains("rest") ? "rest" : "hold"), left = () => held > 0 || end - Date.now() > 0;
 let from = null;
 document.addEventListener("click", e => {
   const b = e.target.closest?.("[data-s]"); if (!b) return; const s = +b.dataset.s, go = () => { from = b; run(s); };
   if (!left()) return go();
-  b === from ? ask("Restart the timer?", `It will go back to ${s} seconds.`, "Restart", go) : ask(`Start the ${s}-second ${name(b)}?`, "This stops the timer that is running now.", "Start", go);
+  b === from ? ask("Restart the timer?", `It will go back to ${s} seconds.`, "Restart", go, true) : ask(`Start the ${s}-second ${name(b)}?`, "This ends the timer you have now.", "Start", go);
 });
-$("clock").onclick = () => left() ? ask("Stop the timer?", "It won't beep.", "Stop", halt) : halt();
+$("clock").onclick = () => held ? run(held / 1000) : left() ? pause() : halt(); $("stop").onclick = halt; $("askP").onclick = () => { $("ask").close(); pause(); };
 $("ask").addEventListener("click", e => { if (e.target.id === "askY") { const f = yes; $("ask").close(); f?.(); } else if (e.target.id === "askN" || e.target.id === "ask") $("ask").close(); });
 let sure = 0; $("forget").onclick = e => { if (!sure) { sure = 1; e.target.textContent = Object.keys(pend).length ? "Some sets aren't in your log yet. Tap again to remove anyway" : "Tap again to remove"; return; } ["code", "data", "pend", "at"].forEach(k => put(k, null)); location.reload(); };
 
