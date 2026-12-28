@@ -6,10 +6,10 @@ const dayKey = (d = new Date()) => d.getFullYear() + "-" + pad(d.getMonth() + 1)
 const nice = (k, o = { weekday: "long", month: "long", day: "numeric" }) => { const [y, m, d] = k.split("-").map(Number); return new Date(y, m - 1, d).toLocaleDateString("en-US", o); };
 const get = (k, f) => { try { return JSON.parse(localStorage.getItem("wk-" + k)) ?? f; } catch { return f; } };
 const put = (k, v) => { try { v === null ? localStorage.removeItem("wk-" + k) : localStorage.setItem("wk-" + k, JSON.stringify(v)); } catch {} };
-const WEIGHTS = { dumbbell: [3, 5, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45], machine: Array.from({ length: 60 }, (_, i) => (i + 1) * 5), reps: Array.from({ length: 30 }, (_, i) => i + 1), seconds: Array.from({ length: 36 }, (_, i) => (i + 1) * 5),
+const WEIGHTS = { dumbbell: [3, 5, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45], machine: Array.from({ length: 60 }, (_, i) => (i + 1) * 5), reps: Array.from({ length: 30 }, (_, i) => i + 1), seconds: Array.from({ length: 36 }, (_, i) => (i + 1) * 5), bike: Array.from({ length: 60 }, (_, i) => (i + 1) * 5),
   band: [["Red", "Red (light)"], ["Blue", "Blue (medium)"], ["Green", "Green (heavy)"], ["Black", "Black (x-heavy)"], ["Purple", "Purple (ultra)"], ["Other", "Other band"]],
   cord: [["Purple", "Purple (7 lb)"], ["Yellow", "Yellow (10 lb)"], ["Red", "Red (15 lb)"]] }; // lightest first
-const UNIT = { band: "band", cord: "cord", reps: "reps", seconds: "sec", machine: "lb", dumbbell: "lb" };
+const UNIT = { bike: "cal", band: "band", cord: "cord", reps: "reps", seconds: "sec", machine: "lb", dumbbell: "lb" };
 const TEN = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 let code = get("code", ""), data = get("data", null), pend = get("pend", {}), today = dayKey(), wid = "", W = null, rows = [], joints = [], cur = null, busy = false, tm;
 
@@ -55,7 +55,7 @@ function show(id) {
   if (!W) { $("nextday").hidden = true; $("tbl").innerHTML = ""; $("empty").hidden = false; return; }
   W.blocks.forEach(b => b.o.forEach(({ x, i, w, rest }) => rows.push({ b, x, i, t: x.sets[i], w, rest, alt: b.x.indexOf(x) % 2, key: x.id + "_" + (i + 1), f: x.side ? ["L", "R"] : [""] })));
   const field = (r, f) => `<div>${f ? `<span class="lr">${f === "L" ? "Left" : "Right"}</span>` : ""}<select class="${r.x.kind}" data-k="${esc(r.key + f)}" aria-label="${esc(r.x.n)} set ${r.i + 1}${f ? (f === "L" ? " left" : " right") : ""}, ${UNIT[r.x.kind]}">${opts(WEIGHTS[r.x.kind], UNIT[r.x.kind])}</select></div>`;
-  const planned = r => r.x.kind !== "reps" && !/sec/.test(r.t) ? parseInt(r.t) || 0 : 0; // sets that log a weight, band or cord
+  const planned = r => r.x.kind !== "reps" && r.x.kind !== "bike" && !/sec/.test(r.t) ? parseInt(r.t) || 0 : 0; // sets that log a weight, band or cord
   // One line per set. The name opens its how-to, and a hold gets its own timer
   const line = (r, i) => { const hold = /^(\d+) sec/.exec(r.t), name = `${esc(r.x.n)} - ${esc(r.t)}`;
     return `<div class="row"><div>${r.x.how ? `<button class="name" data-how="how${i}" aria-expanded="false" aria-controls="how${i}"><span>${name}</span></button>` : `<b>${name}</b>`}${r.w ? `<small>${esc(r.w)}</small>` : ""}${hold ? `<button class="hold" data-s="${hold[1]}">Start ${hold[1]} sec</button>` : ""}</div><button class="last" data-last="${esc(r.key)}" disabled></button><div class="${r.x.side ? "two" : ""}">${r.f.map(f => field(r, f)).join("")}</div></div>${r.x.how ? `<p class="how" id="how${i}" hidden>${esc(r.x.how)}${planned(r) ? `<label>Reps you did <select data-k="${esc(r.key)}_n">${opts(WEIGHTS.reps, "as planned, " + planned(r))}</select></label>` : ""}</p><p class="did" data-did="${esc(r.key)}" hidden></p>` : ""}`; };
@@ -132,8 +132,9 @@ function feed() {
 // Calories for this workout: weight times distance for the load and for the body, over muscle efficiency, plus lowering, holds and recovery
 const CORD = { Purple: 7, Yellow: 10, Red: 15 };
 function credit() {
-  const F = feed(), bw = Object.entries(F.days).filter(([, d]) => d.weight).sort().at(-1)?.[1].weight || 200; let joules = 0, secs = 0;
+  const F = feed(), bw = Object.entries(F.days).filter(([, d]) => d.weight).sort().at(-1)?.[1].weight || 200; let joules = 0, secs = 0, bike = 0;
   rows.forEach(r => {
+    if (r.x.kind === "bike") { bike += (cur[r.key] || 0) * .8; return; } // the machine counts what sitting still burns too, and that is already in the base
     const [lx, lt, bs, bt] = r.x.mv, hold = /^(\d+) sec/.exec(r.t); let any = false;
     r.f.forEach(f => {
       const v = cur[r.key + f]; if (v == null || v === "") return; any = true;
@@ -143,7 +144,7 @@ function credit() {
     });
     if (any) secs += +r.rest || 0;
   });
-  return Math.round(joules / 4184 / F.eff * F.lower + secs / 60 * F.rate);
+  return Math.round(joules / 4184 / F.eff * F.lower + secs / 60 * F.rate + bike);
 }
 const change = () => { assign(cur, "cal", credit() || null);  queue(wid + "_" + today, cur); put("at", cur.done ? null : { id: wid, t: Date.now() }); paint(); };
 const num = v => v === "" ? null : isNaN(v) ? v : +v, assign = (o, k, v) => { if (v == null || v === "") delete o[k]; else o[k] = v; };
