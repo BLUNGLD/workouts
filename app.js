@@ -148,6 +148,22 @@ function credit() {
 }
 const change = () => { assign(cur, "cal", credit() || null);  queue(wid + "_" + today, cur); put("at", cur.done ? null : { id: wid, t: Date.now() }); paint(); };
 const num = v => v === "" ? null : isNaN(v) ? v : +v, assign = (o, k, v) => { if (v == null || v === "") delete o[k]; else o[k] = v; };
+// Our own picker: the phone's pop-up list only takes a tap right on its dot. Taps pass through the select (CSS) to what holds it; keyboards and screen readers still use the select itself
+let picking = null;
+document.addEventListener("click", e => {
+  if (!(e.target instanceof Element) || e.target.closest("dialog")) return;
+  const el = [...e.target.querySelectorAll("select")].find(x => { const b = x.getBoundingClientRect(); return e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom; });
+  if (!el || el.disabled) return;
+  e.preventDefault(); picking = el;
+  const O = [...el.options], full = O.filter(o => o.value !== ""), short = full.every(o => o.text.length < 4), none = O.find(o => o.value === "");
+  $("pickerT").textContent = el.getAttribute("aria-label") || el.closest("label")?.firstChild.textContent || "Choose";
+  $("pickerO").className = short ? "nums" : "words";
+  $("pickerO").innerHTML = full.map(o => `<button type="button" data-v="${esc(o.value)}" aria-pressed="${o.selected}">${esc(o.text)}</button>`).join("");
+  $("pickerC").hidden = !none || el.value === "" || el.id === "pick";
+  $("picker").showModal(); const on = $("pickerO").querySelector("[aria-pressed=true]"); $("pickerO").scrollTop = on ? on.offsetTop - $("pickerO").offsetTop - 120 : 0;
+});
+const choose = v => { let el = picking; $("picker").close(); if (el && !el.isConnected) el = el.dataset.k ? document.querySelector(`[data-k="${CSS.escape(el.dataset.k)}"]`) : $(el.id); if (el) { el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); } picking = null; };
+$("picker").addEventListener("click", e => { const b = e.target.closest("[data-v]"); if (b) choose(b.dataset.v); else if (e.target.id === "pickerC") choose(""); else if (e.target.id === "picker" || e.target.id === "pickerX") $("picker").close(); });
 $("blocks").addEventListener("change", e => { const k = e.target.dataset.k; if (k) { assign(cur, k, num(e.target.value)); change(); } });
 $("blocks").addEventListener("click", e => { const h = e.target.closest("[data-how]"); if (!h) return; const p = $(h.dataset.how); p.hidden = !p.hidden; h.setAttribute("aria-expanded", !p.hidden); });
 $("blocks").addEventListener("click", e => { const b = e.target.closest(".last"); if (!b?._h) return; const r = rows.find(r => r.key === b.dataset.last); r.f.forEach(f => assign(cur, r.key + f, b._h.vals[r.key + f])); change(); });
