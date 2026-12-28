@@ -51,7 +51,19 @@ function build(plan) {
   }
   return all;
 }
-const sched = () => (data.schedule || []).find(s => s.Day === new Date().toLocaleDateString("en-US", { weekday: "long" })) || {};
+// The next workout goes by order, not by weekday: one already started today, or else the one done longest ago. A missed day moves nothing
+const ROW = /^[a-z0-9]+_\d+[LR]?$/;
+function sched() {
+  const all = build(data.plan || []), rot = [...new Map((data.schedule || []).filter(s => all[s["Workout ID"]]).map(s => [s["Workout ID"], s])).values()], last = {}; let open = null;
+  for (const [id, v] of Object.entries(merged())) {
+    const w = id.slice(0, -11), k = id.slice(-10); if (!all[w] || k > today) continue;
+    const n = Object.keys(v).filter(z => ROW.test(z) && v[z] !== SKIP).length, of = all[w].blocks.flatMap(b => b.x).reduce((q, x) => q + x.sets.length * (x.side ? 2 : 1), 0);
+    if (k === today && n && v.done !== "yes") open = w;
+    if ((v.done === "yes" || (k < today && n >= of / 2)) && k > (last[w] || "")) last[w] = k; // forgot to tap Finish: half the sets is enough
+  }
+  const s = rot.find(z => z["Workout ID"] === open) || rot.reduce((q, z) => !q || (last[z["Workout ID"]] || "") < (last[q["Workout ID"]] || "") ? z : q, null);
+  return s ? { ...s, last: last[s["Workout ID"]] || "", open: !!open } : {};
+}
 const merged = () => { const m = {}; for (const s of data.sessions || []) m[s.id] = s.vals; for (const [id, s] of Object.entries(pend)) m[id] = s.vals; return m; };
 const past = () => Object.entries(merged()).map(([id, vals]) => ({ id, vals, date: id.slice(-10) })).filter(s => s.id === wid + "_" + s.date && s.date < today && rows.some(r => text(s, r))).sort((a, b) => a.date < b.date ? 1 : -1);
 const text = (s, r) => { const v = r.f.map(f => s.vals[r.key + f]); return v.some(z => z != null && z !== "") ? v.map(z => z == null || z === "" ? "–" : z).join(" / ") : ""; };
@@ -63,9 +75,9 @@ const head = () => { const [t, w] = view === "prog" ? ["Progress", nice(today)] 
 function show(id) {
   const all = build(data.plan || []), s = sched();
   wid = id; W = all[id] || null; rows = []; joints = W?.joints || [];
-  $("pick").innerHTML = (W ? "" : `<option value="">${esc(s.Title || "Rest day")}</option>`) + Object.values(all).map(w => `<option value="${esc(w.id)}">${esc(w.title)}</option>`).join("");
+  $("pick").innerHTML = (W ? "" : `<option value="">${esc(s.Title || "Rest day")}</option>`) + Object.values(all).map(w => `<option value="${esc(w.id)}">${esc(w.title)}${w.id === s["Workout ID"] ? (s.open ? " (in progress)" : " (next)") : ""}</option>`).join("");
   $("pick").value = W ? id : "";
-  heading = [W ? W.title : s.Title || "Rest day", nice(today) + (W && id === s["Workout ID"] && s.Note ? ", " + s.Note : "")]; head();
+  heading = [W ? W.title : s.Title || "Rest day", (W && id === s["Workout ID"] ? (s.open ? "In progress" : "Next workout") + (s.Note ? ", " + s.Note : "") : nice(today))]; head();
   $("none").hidden = !!W; $("after").hidden = !W; $("dock").hidden = !W || view !== "today"; $("blocks").innerHTML = "";
   if (!W) { $("nextday").hidden = true; $("tbl").innerHTML = ""; $("empty").hidden = false; return; }
   W.blocks.forEach(b => b.o.forEach(({ x, i, w, rest }) => rows.push({ b, x, i, t: x.sets[i], w, rest, alt: b.x.indexOf(x) % 2, key: x.id + "_" + (i + 1), f: x.side ? ["L", "R"] : [""] })));
@@ -98,7 +110,7 @@ function show(id) {
 function paint() {
   const set = (s, v) => { v = v == null ? "" : String(v); if (s.value !== v) s.value = v; s.classList.toggle("set", v !== "" && v !== SKIP); s.classList.toggle("skip", v === SKIP); };
   document.querySelectorAll("[data-k]").forEach(s => set(s, cur[s.dataset.k]));
-  document.querySelectorAll("[data-mark]").forEach(b => { const r = rows.find(r => r.key === b.dataset.mark), m = marks(cur, r); b.disabled = !r.f.some(f => cur[r.key + f] != null); b.textContent = m || "~ \u2191"; b.classList.toggle("on", !!m); b.setAttribute("aria-label", "Mark " + r.x.n + " set " + (r.i + 1) + (m ? ", now " + m : "")); });
+  document.querySelectorAll("[data-mark]").forEach(b => { const r = rows.find(r => r.key === b.dataset.mark), m = marks(cur, r); b.disabled = !r.f.some(f => cur[r.key + f] != null); b.textContent = m || "\u2013"; b.classList.toggle("on", !!m); b.setAttribute("aria-label", "Mark " + r.x.n + " set " + (r.i + 1) + (m ? ", now " + m : "")); });
   $("pain").querySelectorAll("select").forEach(s => set(s, cur["during_" + s.dataset.j]));
   if (document.activeElement !== $("notes")) $("notes").value = cur.notes || "";
   const P = past(), mine = { date: today, vals: cur }, started = rows.some(r => text(mine, r));
@@ -202,6 +214,7 @@ $("picker").addEventListener("click", e => { const b = e.target.closest("[data-v
 $("blocks").addEventListener("change", e => { const k = e.target.dataset.k; if (k) { assign(cur, k, num(e.target.value)); const r = rows.find(r => r.x.side && r.f.some(f => r.key + f === k)); if (r && cur[k] === SKIP) r.f.forEach(f => cur[r.key + f] ??= SKIP); change(); } });
 $("blocks").addEventListener("click", e => { const h = e.target.closest("[data-how]"); if (!h) return; const p = $(h.dataset.how); p.hidden = !p.hidden; h.setAttribute("aria-expanded", !p.hidden); });
 $("blocks").addEventListener("click", e => { const b = e.target.closest(".last"); if (!b?._h) return; const r = rows.find(r => r.key === b.dataset.last); r.f.forEach(f => assign(cur, r.key + f, b._h.vals[r.key + f])); change(); });
+$("upnext").onclick = () => { show(sched()["Workout ID"]); tab("today"); };
 let marking = null;
 const markPaint = () => { $("mark").querySelectorAll("[data-m]").forEach(b => b.setAttribute("aria-pressed", String((cur[marking.key + b.dataset.m] || "") === b.dataset.v))); };
 $("blocks").addEventListener("click", e => { const b = e.target.closest("[data-mark]"); if (!b) return; marking = rows.find(r => r.key === b.dataset.mark); $("markT").textContent = marking.x.n + ", set " + (marking.i + 1); markPaint(); $("mark").showModal(); });
@@ -276,9 +289,10 @@ ${line("DEXA scan", scan ? scan.bf + "%" : "–", scan ? `${nice(scan.k, { month
 <p class="key">${fat == null ? "" : `At ${F.fatGoal || 20}% with the muscle you have now, you'd weigh about ${Math.round(lean / (1 - (F.fatGoal || 20) / 100))} lb. `}Body fat, fat, lean and weight are 7-day averages, because the scale moves with water.</p></section>`;
 }
 function progress() {
+  const up = sched(); $("upnext").hidden = !up.Title; $("upnext").innerHTML = up.Title ? `${up.open ? "Workout in progress" : "Next workout"}<b>${esc(up.Title)}</b>${[up.Note, up.last && !up.open ? "last done " + nice(up.last, { weekday: "short", month: "short", day: "numeric" }) : ""].filter(Boolean).map(esc).join(", ")}` : "";
   const F = feed(), { base, protein, stepGoal, goal, plan, days } = F, cal = v => Math.round(Math.abs(v)).toLocaleString("en-US"), // Every calorie number is measured against the budget: a plain number is over, a minus is under. Movement is the exception, a plus, because it is a bonus
     vs = v => (Math.round(v) < 0 ? "−" : "") + cal(v), extra = v => "+" + cal(v), tone = v => Math.round(v) > 0 ? "neg" : Math.round(v) < 0 ? "good" : "", word = v => Math.round(v) > 0 ? "over" : Math.round(v) < 0 ? "under" : "right on budget";
-  if (base == null || isNaN(base)) return $("prog").innerHTML = `<section class="card"><p>Progress shows up here after your log next loads.</p></section>`;
+  if (base == null || isNaN(base)) return $("cards").innerHTML = `<section class="card"><p>Progress shows up here after your log next loads.</p></section>`;
   const [y, m, dd] = today.split("-").map(Number), sun = new Date(y, m - 1, dd - new Date(y, m - 1, dd).getDay()), short = k => nice(k, { weekday: "short" });
   const week = Array.from({ length: 7 }, (_, i) => { const k = dayKey(new Date(sun.getFullYear(), sun.getMonth(), sun.getDate() + i)); return { k, ...(days[k] || {}) }; });
   const now = days[today] || {}, titles = build(data.plan || []), moves = [];
@@ -298,7 +312,7 @@ function progress() {
   // Meals, one day at a time
   const list = [...new Set([...F.food.map(f => f.date), today])].sort(); if (!list.includes(mealDay)) mealDay = today;
   const at = list.indexOf(mealDay), L = F.food.filter(f => f.date === mealDay), order = ["Breakfast", "Lunch", "Dinner", "Snack"], names = [...new Set(L.map(f => f.meal))].sort((p, q) => (order.indexOf(p) + 9) % 9 - (order.indexOf(q) + 9) % 9), tr = (n, v, c) => `<tr class="${c}"><th>${esc(n)}</th>${v.map(z => `<td>${Math.round(z).toLocaleString("en-US")}</td>`).join("")}</tr>`;
-  $("prog").innerHTML = `<section class="card"><h2>Today</h2><p class="huge ${tone(-left)}">${vs(-left)}<span>calories ${word(-left)}</span></p>
+  $("cards").innerHTML = `<section class="card"><h2>Today</h2><p class="huge ${tone(-left)}">${vs(-left)}<span>calories ${word(-left)}</span></p>
 <div class="eq"><div><b class="${tone(-food)}">${vs(-food)}</b><span>${word(-food)} before exercise</span></div><button id="moves" class="plus" aria-expanded="${movesOpen}" aria-controls="movelist"><b>${extra(bonus)}</b><span>from movement</span></button></div>
 <div id="movelist"${movesOpen ? "" : " hidden"}>${moves.map(z => `<div class="move"><span>${esc(z[0])}<small>${esc(z[2])}</small></span><b>${extra(z[1])}</b></div>`).join("") || `<p>No steps or exercise logged yet today.</p>`}</div>
 <div class="bar tall${left < 0 ? " over" : ""}"><em class="${bonus < 0 ? "lost" : ""}" style="left:${pc(Math.min(base, base + bonus))};width:${pc(Math.abs(bonus))}"></em><i style="width:${pc(eaten)}"></i>${left < 0 ? `<u style="left:${pc(base + bonus)}"></u>` : ""}</div><p class="key">${left > 0 ? `You have ${cal(left)} left to eat. ` : ""}Solid is the ${cal(eaten)} you've eaten. ${left < 0 ? `The line is your ${cal(base + bonus)} budget, movement included.` : bonus ? `The striped end is ${bonus < 0 ? "what low movement takes away" : "your movement bonus"}.` : `The full bar is your ${cal(base)} budget.`}</p>
