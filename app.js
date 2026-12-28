@@ -8,8 +8,9 @@ const get = (k, f) => { try { return JSON.parse(localStorage.getItem("wk-" + k))
 const put = (k, v) => { try { v === null ? localStorage.removeItem("wk-" + k) : localStorage.setItem("wk-" + k, JSON.stringify(v)); } catch {} };
 const WEIGHTS = { dumbbell: [3, 5, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45], machine: Array.from({ length: 60 }, (_, i) => (i + 1) * 5), reps: Array.from({ length: 30 }, (_, i) => i + 1), seconds: Array.from({ length: 36 }, (_, i) => (i + 1) * 5), bike: Array.from({ length: 60 }, (_, i) => (i + 1) * 5),
   band: [["Red", "Red (light)"], ["Blue", "Blue (medium)"], ["Green", "Green (heavy)"], ["Black", "Black (x-heavy)"], ["Purple", "Purple (ultra)"], ["Other", "Other band"]],
+  heel: [["Full", "Full stack"], ["Half", "Half wedges"], ["Flat", "No wedges"]], // most lift first
   cord: [["Purple", "Purple (7 lb)"], ["Yellow", "Yellow (10 lb)"], ["Red", "Red (15 lb)"]] }; // lightest first
-const UNIT = { bike: "cal", band: "band", cord: "cord", reps: "reps", seconds: "sec", machine: "lb", dumbbell: "lb" };
+const UNIT = { bike: "cal", band: "band", cord: "cord", heel: "lift", reps: "reps", seconds: "sec", machine: "lb", dumbbell: "lb" };
 const TEN = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 let code = get("code", ""), data = get("data", null), pend = get("pend", {}), today = dayKey(), wid = "", W = null, rows = [], joints = [], cur = null, busy = false, tm;
 
