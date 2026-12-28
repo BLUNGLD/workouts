@@ -11,6 +11,7 @@ const WEIGHTS = { dumbbell: [3, 5, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45], machi
   heel: [["Full", "Full stack"], ["Half", "Half wedges"], ["Flat", "No wedges"]], // most lift first
   cord: [["Purple", "Purple (7 lb)"], ["Yellow", "Yellow (10 lb)"], ["Red", "Red (15 lb)"]] }; // lightest first
 const UNIT = { bike: "cal", band: "band", cord: "cord", heel: "lift", reps: "reps", seconds: "sec", machine: "lb", dumbbell: "lb" };
+const SKIP = "Skipped", skipped = (vals, r) => r.f.every(f => vals[r.key + f] === SKIP); // every set can be marked skipped: no calories, never offered as last time
 const TEN = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 let code = get("code", ""), data = get("data", null), pend = get("pend", {}), today = dayKey(), wid = "", W = null, rows = [], joints = [], cur = null, busy = false, tm;
 
@@ -55,7 +56,7 @@ function show(id) {
   $("none").hidden = !!W; $("after").hidden = !W; $("dock").hidden = !W || view !== "today"; $("blocks").innerHTML = "";
   if (!W) { $("nextday").hidden = true; $("tbl").innerHTML = ""; $("empty").hidden = false; return; }
   W.blocks.forEach(b => b.o.forEach(({ x, i, w, rest }) => rows.push({ b, x, i, t: x.sets[i], w, rest, alt: b.x.indexOf(x) % 2, key: x.id + "_" + (i + 1), f: x.side ? ["L", "R"] : [""] })));
-  const field = (r, f) => `<div>${f ? `<span class="lr">${f === "L" ? "Left" : "Right"}</span>` : ""}<select class="${r.x.kind}" data-k="${esc(r.key + f)}" aria-label="${esc(r.x.n)} set ${r.i + 1}${f ? (f === "L" ? " left" : " right") : ""}, ${UNIT[r.x.kind]}">${opts(WEIGHTS[r.x.kind], UNIT[r.x.kind])}</select></div>`;
+  const field = (r, f) => `<div>${f ? `<span class="lr">${f === "L" ? "Left" : "Right"}</span>` : ""}<select class="${r.x.kind}" data-k="${esc(r.key + f)}" aria-label="${esc(r.x.n)} set ${r.i + 1}${f ? (f === "L" ? " left" : " right") : ""}, ${UNIT[r.x.kind]}">${opts([...WEIGHTS[r.x.kind], SKIP], UNIT[r.x.kind])}</select></div>`;
   const planned = r => r.x.kind !== "reps" && r.x.kind !== "bike" && !/sec/.test(r.t) ? parseInt(r.t) || 0 : 0; // sets that log a weight, band or cord
   // One line per set. The name opens its how-to, and a hold gets its own timer
   const line = (r, i) => { const hold = /^(\d+) sec/.exec(r.t), name = `${esc(r.x.n)} - ${esc(r.t)}`;
@@ -79,14 +80,14 @@ function show(id) {
   paint();
 }
 function paint() {
-  const set = (s, v) => { v = v == null ? "" : String(v); if (s.value !== v) s.value = v; s.classList.toggle("set", v !== ""); };
+  const set = (s, v) => { v = v == null ? "" : String(v); if (s.value !== v) s.value = v; s.classList.toggle("set", v !== "" && v !== SKIP); s.classList.toggle("skip", v === SKIP); };
   document.querySelectorAll("[data-k]").forEach(s => set(s, cur[s.dataset.k]));
   document.querySelectorAll("[data-did]").forEach(p => { const v = cur[p.dataset.did + "_n"]; p.hidden = v == null; p.textContent = v == null ? "" : "You did " + v + (v === 1 ? " rep" : " reps"); });
   $("pain").querySelectorAll("select").forEach(s => set(s, cur["during_" + s.dataset.j]));
   if (document.activeElement !== $("notes")) $("notes").value = cur.notes || "";
   const P = past(), mine = { date: today, vals: cur }, started = rows.some(r => text(mine, r));
-  rows.forEach(r => { const h = P.find(h => text(h, r)), b = document.querySelector(`[data-last="${CSS.escape(r.key)}"]`); b.disabled = !h; b._h = h; b.textContent = h ? "last " + text(h, r) : ""; b.setAttribute("aria-label", h ? "Use last time: " + text(h, r) : "No earlier number"); });
-  $("count").textContent = rows.filter(r => r.f.every(f => cur[r.key + f] != null && cur[r.key + f] !== "")).length + " of " + rows.length + " sets logged" + (cur.cal ? ", " + cur.cal + " cal" : "");
+  rows.forEach(r => { const h = P.find(h => text(h, r) && !r.f.some(f => h.vals[r.key + f] === SKIP)), b = document.querySelector(`[data-last="${CSS.escape(r.key)}"]`); b.disabled = !h; b._h = h; b.textContent = h ? "last " + text(h, r) : ""; b.setAttribute("aria-label", h ? "Use last time: " + text(h, r) : "No earlier number"); });
+  $("count").textContent = rows.filter(r => !skipped(cur, r) && r.f.every(f => cur[r.key + f] != null && cur[r.key + f] !== "")).length + " of " + rows.length + " sets logged" + (n => n ? ", " + n + " skipped" : "")(rows.filter(r => skipped(cur, r)).length) + (cur.cal ? ", " + cur.cal + " cal" : "");
   $("finish").textContent = cur.done === "yes" ? "Finished. Tap to reopen" : "Finish workout";
   const l = P[0], asked = l && joints.some(([k]) => l.vals["next_" + k] != null && l.vals["next_" + k] !== "");
   $("nextday").hidden = !l || asked || !joints.length; if (l) $("ndwhen").textContent = "After " + nice(l.date) + ". If anything was above 3 or still sore the next day, go lighter today.";
@@ -135,10 +136,11 @@ const CORD = { Purple: 7, Yellow: 10, Red: 15 };
 function credit() {
   const F = feed(), bw = Object.entries(F.days).filter(([, d]) => d.weight).sort().at(-1)?.[1].weight || 200; let joules = 0, secs = 0, bike = 0;
   rows.forEach(r => {
+    if (skipped(cur, r)) return;
     if (r.x.kind === "bike") { bike += (cur[r.key] || 0) * .8; return; } // the machine counts what sitting still burns too, and that is already in the base
     const [lx, lt, bs, bt] = r.x.mv, hold = /^(\d+) sec/.exec(r.t); let any = false;
     r.f.forEach(f => {
-      const v = cur[r.key + f]; if (v == null || v === "") return; any = true;
+      const v = cur[r.key + f]; if (v == null || v === "" || v === SKIP) return; any = true;
       const reps = hold ? 0 : (r.x.kind === "reps" ? v : cur[r.key + "_n"] ?? (parseInt(r.t) || 0)) * (/each way/.test(r.t) ? 2 : 1), load = r.x.kind === "cord" ? CORD[v] || 0 : typeof v === "number" && UNIT[r.x.kind] === "lb" ? v : 0;
       joules += reps * 9.81 * .4536 * .0254 * (load * lx * lt + bw * bs * bt);
       secs += hold ? (r.x.kind === "seconds" ? v : +hold[1]) : reps * 4;
@@ -156,16 +158,17 @@ document.addEventListener("click", e => {
   const el = [...e.target.querySelectorAll("select")].find(x => { const b = x.getBoundingClientRect(); return e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom; });
   if (!el || el.disabled) return;
   e.preventDefault(); picking = el;
-  const O = [...el.options], full = O.filter(o => o.value !== ""), short = full.every(o => o.text.length < 4), none = O.find(o => o.value === "");
+  const O = [...el.options], full = O.filter(o => o.value !== "" && o.value !== SKIP), skip = O.find(o => o.value === SKIP), short = full.every(o => o.text.length < 4), none = O.find(o => o.value === "");
   $("pickerT").textContent = el.getAttribute("aria-label") || el.closest("label")?.firstChild.textContent || "Choose";
   $("pickerO").className = short ? "nums" : "words";
   $("pickerO").innerHTML = full.map(o => `<button type="button" data-v="${esc(o.value)}" aria-pressed="${o.selected}">${esc(o.text)}</button>`).join("");
+  $("pickerS").hidden = !skip; $("pickerS").setAttribute("aria-pressed", !!skip?.selected);
   $("pickerC").hidden = !none || el.value === "" || el.id === "pick";
   $("picker").showModal(); const on = $("pickerO").querySelector("[aria-pressed=true]"); $("pickerO").scrollTop = on ? on.offsetTop - $("pickerO").offsetTop - 120 : 0;
 });
 const choose = v => { let el = picking; $("picker").close(); if (el && !el.isConnected) el = el.dataset.k ? document.querySelector(`[data-k="${CSS.escape(el.dataset.k)}"]`) : $(el.id); if (el) { el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); } picking = null; };
-$("picker").addEventListener("click", e => { const b = e.target.closest("[data-v]"); if (b) choose(b.dataset.v); else if (e.target.id === "pickerC") choose(""); else if (e.target.id === "picker" || e.target.id === "pickerX") $("picker").close(); });
-$("blocks").addEventListener("change", e => { const k = e.target.dataset.k; if (k) { assign(cur, k, num(e.target.value)); change(); } });
+$("picker").addEventListener("click", e => { const b = e.target.closest("[data-v]"); if (b) choose(b.dataset.v); else if (e.target.id === "pickerS") choose(SKIP); else if (e.target.id === "pickerC") choose(""); else if (e.target.id === "picker" || e.target.id === "pickerX") $("picker").close(); });
+$("blocks").addEventListener("change", e => { const k = e.target.dataset.k; if (k) { assign(cur, k, num(e.target.value)); const r = rows.find(r => r.x.side && r.f.some(f => r.key + f === k)); if (r && cur[k] === SKIP) r.f.forEach(f => cur[r.key + f] ??= SKIP); change(); } });
 $("blocks").addEventListener("click", e => { const h = e.target.closest("[data-how]"); if (!h) return; const p = $(h.dataset.how); p.hidden = !p.hidden; h.setAttribute("aria-expanded", !p.hidden); });
 $("blocks").addEventListener("click", e => { const b = e.target.closest(".last"); if (!b?._h) return; const r = rows.find(r => r.key === b.dataset.last); r.f.forEach(f => assign(cur, r.key + f, b._h.vals[r.key + f])); change(); });
 $("pain").addEventListener("change", e => { assign(cur, "during_" + e.target.dataset.j, num(e.target.value)); change(); });
