@@ -164,11 +164,11 @@ function progress() {
   const [y, m, dd] = today.split("-").map(Number), sun = new Date(y, m - 1, dd - new Date(y, m - 1, dd).getDay()), short = k => nice(k, { weekday: "short" });
   const week = Array.from({ length: 7 }, (_, i) => { const k = dayKey(new Date(sun.getFullYear(), sun.getMonth(), sun.getDate() + i)); return { k, ...(days[k] || {}) }; });
   const now = days[today] || {}, titles = build(data.plan || []), moves = [];
-  // Steps count against a 3,000-step day spread from 7 AM to 10 PM, so early in the day being behind takes a little away
+  // Activity only ever adds, so the calories left are always safe to plan around
   const steps = now.final ?? now.sofar;
-  if (steps != null) {
-    const [hh, mm] = now.at.split(":").map(Number), timed = now.final == null && now.at !== "" && !isNaN(hh), pace = F.baseSteps * (timed ? Math.min(1, Math.max(0, (hh + (mm || 0) / 60 - 7) / 15)) : 1), d = steps - pace, credit = (timed || now.final != null ? d : Math.max(0, d)) * F.perStep;
-    moves.push([`${steps.toLocaleString("en-US")} steps${timed ? " by " + ((hh + 11) % 12 + 1) + ":" + pad(mm || 0) + (hh < 12 ? " AM" : " PM") : ""}`, credit, timed ? `${cal(d)} ${d < 0 ? "behind" : "ahead of"} a ${F.baseSteps.toLocaleString("en-US")}-step day's pace` : `Your budget already includes ${F.baseSteps.toLocaleString("en-US")}`]);
+  if (steps) {
+    const [hh, mm] = now.at.split(":").map(Number), timed = now.final == null && now.at !== "" && !isNaN(hh);
+    moves.push([`${steps.toLocaleString("en-US")} steps`, Math.max(0, steps - (F.baseSteps || 0)) * F.perStep, timed ? `As of ${(hh + 11) % 12 + 1}:${pad(mm || 0)}${hh < 12 ? " AM" : " PM"}` : "As of your last update"]);
   }
   Object.entries(merged()).filter(([id, v]) => id.endsWith("_" + today) && v.cal).forEach(([id, v]) => moves.push([titles[id.slice(0, -11)]?.title || "Workout", v.cal, v.done === "yes" ? "Finished" : "In progress"]));
   F.other.filter(f => f[0] === today && +f[3]).forEach(f => moves.push([f[1], +f[3], f[2] + " min"]));
