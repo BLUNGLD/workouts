@@ -307,7 +307,7 @@ const awake = async () => {
 };
 document.addEventListener("pointerdown", () => { touched = Date.now(); awake(); }, true); document.addEventListener("visibilitychange", () => awake()); setInterval(awake, 3e4);
 let held = 0; // milliseconds left while paused
-const face = () => { $("clock").classList.toggle("paused", !!held); $("stop").hidden = !held; $("clock").setAttribute("aria-label", held ? "Paused, tap to go on" : "Timer, tap to pause"); };
+const face = () => { $("clock").classList.toggle("paused", !!held); $("stop").hidden = $("resume").hidden = !held; $("count").hidden = !!held; $("clock").setAttribute("aria-label", held ? "Paused, tap to go on" : "Timer, tap to pause"); };
 const run = s => { held = 0; $("clock").hidden = false; end = Date.now() + s * 1000; beeps(+s); clearInterval(iv); iv = setInterval(tick, 250); tick(); face(); awake(); };
 const pause = () => { if (held || end <= Date.now()) return; held = end - Date.now(); clearInterval(iv); beeps(0); face(); };
 const halt = () => { held = 0; clearInterval(iv); end = 0; beeps(0); $("clock").hidden = true; face(); };
@@ -321,7 +321,7 @@ document.addEventListener("click", e => {
   if (!left()) return go();
   b === from ? ask("Restart the timer?", `It will go back to ${s} seconds.`, "Restart", go, true) : ask(`Start the ${s}-second ${name(b)}?`, "This ends the timer you have now.", "Start", go);
 });
-$("clock").onclick = () => held ? run(held / 1000) : left() ? pause() : halt(); $("stop").onclick = halt; $("askP").onclick = () => { $("ask").close(); pause(); };
+$("clock").onclick = () => held ? run(held / 1000) : left() ? pause() : halt(); $("resume").onclick = () => run(held / 1000); $("stop").onclick = halt; $("askP").onclick = () => { $("ask").close(); pause(); };
 $("ask").addEventListener("click", e => { if (e.target.id === "askY") { const f = yes; $("ask").close(); f?.(); } else if (e.target.id === "askN" || e.target.id === "ask") $("ask").close(); });
 let sure = 0; $("forget").onclick = e => { if (!sure) { sure = 1; e.target.textContent = Object.keys(pend).length ? "Some sets aren't in your log yet. Tap again to remove anyway" : "Tap again to remove"; return; } ["code", "data", "pend", "at"].forEach(k => put(k, null)); location.reload(); };
 
