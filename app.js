@@ -124,10 +124,10 @@ async function refresh() {
 // The Schedule tab's Progress line: targets # days # other exercise # food
 const num0 = v => v === "" || v == null ? null : +String(v).replace(/,/g, "");
 function feed() {
-  const [t = "", d = "", x = "", m = ""] = ((data.schedule || []).find(s => s.Day === "Progress")?.Note || "").split("#"), list = z => z.split(";").filter(Boolean).map(l => l.split("|")), days = {};
-  const [base, protein, stepGoal, goal, plan, eff, lower, rate, carbs, fat, baseSteps, perStep] = t.split("|").map(num0);
-  list(d).forEach(f => days[f[0]] = { eaten: num0(f[1]), protein: num0(f[2]), final: num0(f[3]), sofar: num0(f[4]), earned: num0(f[5]) || 0, budget: num0(f[6]), weight: num0(f[7]), workout: f[8], partial: f[9] === "Partial", at: f[10] || "", slept: num0(f[11]), deep: num0(f[12]), rem: num0(f[13]), awake: num0(f[14]), fell: f[15] || "", woke: f[16] || "" });
-  return { base, protein, stepGoal, goal, plan, eff: eff || .22, lower: lower || 1.33, rate: rate || 1.4, carbs, fat, baseSteps, perStep, days, other: list(x), food: list(m).map(f => ({ date: f[0], meal: f[1], n: f[2], v: f.slice(3, 7).map(z => num0(z) || 0) })) };
+  const [t = "", d = "", x = "", m = "", sc = ""] = ((data.schedule || []).find(s => s.Day === "Progress")?.Note || "").split("#"), list = z => z.split(";").filter(Boolean).map(l => l.split("|")), days = {};
+  const [base, protein, stepGoal, goal, plan, eff, lower, rate, carbs, fat, baseSteps, perStep, fatGoal, waistGoal] = t.split("|").map(num0);
+  list(d).forEach(f => days[f[0]] = { eaten: num0(f[1]), protein: num0(f[2]), final: num0(f[3]), sofar: num0(f[4]), earned: num0(f[5]) || 0, budget: num0(f[6]), weight: num0(f[7]), workout: f[8], partial: f[9] === "Partial", at: f[10] || "", slept: num0(f[11]), deep: num0(f[12]), rem: num0(f[13]), awake: num0(f[14]), fell: f[15] || "", woke: f[16] || "", bf: num0(f[17]), waist: num0(f[18]) });
+  return { base, protein, stepGoal, goal, plan, eff: eff || .22, lower: lower || 1.33, rate: rate || 1.4, carbs, fat, baseSteps, perStep, fatGoal, waistGoal, scans: list(sc).map(f => ({ k: f[0], bf: num0(f[1]), fat: num0(f[2]), lean: num0(f[3]) })).filter(z => z.bf != null).sort((p, q) => p.k < q.k ? -1 : 1), days, other: list(x), food: list(m).map(f => ({ date: f[0], meal: f[1], n: f[2], v: f.slice(3, 7).map(z => num0(z) || 0) })) };
 }
 // Calories for this workout: weight times distance for the load and for the body, over muscle efficiency, plus lowering, holds and recovery
 const CORD = { Purple: 7, Yellow: 10, Red: 15 };
@@ -179,6 +179,46 @@ ${S ? `<div class="stages">${BANDS.map(([n, lo, hi], i) => { const [w, t] = grad
 ${wk.length > 1 ? `<div class="days">${nights7.map(k => { const w = days[k] || {}; return `<span>${nice(k, { weekday: "short" })}</span><div class="bar${w.slept && w.slept < 6.95 ? " over" : ""}"><i style="width:${Math.min(100, (w.slept || 0) / 10 * 100).toFixed(1)}%"></i><u style="left:70%"></u></div><span class="num">${w.slept ? w.slept.toFixed(1) + " h" : ""}</span>`; }).join("")}</div><p class="key">Each night is on the day you woke up. The line is 7 hours.</p>` : ""}
 <p class="key">${last.fell && last.woke ? `Asleep ${clock(last.fell)} to ${clock(last.woke)}. ` : ""}${S ? "The shaded part of each bar is the good range, and the line is you. A watch only estimates stages, so go by the averages." : ""}</p></section>`;
 }
+// Body: fat and muscle, not just weight. Scale readings wobble with water, so each number is a 7-day average, set against about 4 weeks earlier (or the first week)
+const BACK = (k, n) => { const [y, m, d] = k.split("-").map(Number); return dayKey(new Date(y, m - 1, d - n)); };
+// Best set of each weighted exercise as a one-rep max, so more weight or more reps both count
+function lifts() {
+  const all = build(data.plan || []), by = {};
+  Object.entries(merged()).forEach(([id, v]) => {
+    const w = all[id.slice(0, -11)], k = id.slice(-10); if (!w || k > today) return;
+    w.blocks.forEach(b => b.x.forEach(x => {
+      if (UNIT[x.kind] !== "lb") return;
+      const best = (x.side ? ["L", "R"] : [""]).map(f => Math.max(0, ...x.sets.map((t, i) => { const lb = v[x.id + "_" + (i + 1) + f], n = /sec/.test(t) ? 0 : +(v[x.id + "_" + (i + 1) + "_n"] || parseInt(t) || 0); return typeof lb === "number" ? lb * (1 + n / 30) : 0; }))).filter(z => z > 0);
+      if (best.length) (by[w.id + "|" + x.id] ||= []).push({ k, v: best.reduce((q, z) => q + z, 0) / best.length });
+    }));
+  });
+  const L = Object.values(by).map(z => z.sort((p, q) => p.k < q.k ? -1 : 1)), ch = L.filter(z => z.length > 1).map(z => { const last = z.at(-1), ref = z.filter(o => o.k >= BACK(last.k, 35)).find(o => o !== last) || z[0]; return (last.v / ref.v - 1) * 100; });
+  return { any: L.length, n: ch.length, up: ch.filter(c => c > 1).length, pct: ch.length ? ch.reduce((q, c) => q + c, 0) / ch.length : null };
+}
+function bodyCard(F) {
+  const D = Object.entries(F.days).sort((p, q) => p[0] < q[0] ? -1 : 1).map(([k, w]) => ({ k, ...w })), W = D.filter(w => w.weight && w.bf), first = W[0]?.k, last = W.at(-1), span = first ? Math.round((new Date(today) - new Date(first)) / 864e5) : 0;
+  const mean = (L, f) => L.reduce((q, w) => q + f(w), 0) / L.length, fatOf = w => w.weight * w.bf / 100, win = (from, to) => W.filter(w => w.k > from && w.k <= to);
+  const now = last ? win(BACK(last.k, 7), last.k) : [], four = win(BACK(today, 35), BACK(today, 21)), ref = four.length ? four : first ? win(BACK(first, 1), BACK(first, -6)) : [], ready = span >= 14 && ref.length && ref.at(-1).k < now[0]?.k, since = four.length ? "in 4 weeks" : first ? "since " + nice(first, { month: "short", day: "numeric" }) : "";
+  const delta = (f, u, dp = 1) => { if (!ready) return null; const v = mean(now, f) - mean(ref, f); return { v, t: Math.abs(v) < .05 ? "No change " + since : `${v < 0 ? "Down" : "Up"} ${Math.abs(v).toFixed(dp)}${u} ${since}` }; };
+  const bf = now.length ? mean(now, w => w.bf) : null, fat = now.length ? mean(now, fatOf) : null, wt = now.length ? mean(now, w => w.weight) : null, lean = wt - fat, dBf = delta(w => w.bf, " points"), dFat = delta(fatOf, " lb"), dLean = delta(w => w.weight - fatOf(w), " lb"), dWt = delta(w => w.weight, " lb");
+  // Waist, measured on Tuesdays
+  const M = D.filter(w => w.waist), m1 = M.at(-1), old = m1 && (M.filter(w => w.k <= BACK(m1.k, 14) && w.k >= BACK(m1.k, 35))[0] || (M[0].k <= BACK(m1.k, 14) ? M[0] : null)), dM = old ? m1.waist - old.waist : null, dow = new Date(today + "T12:00").getDay(), tue = (9 - dow) % 7, due = !m1 || m1.k < BACK(today, 5);
+  const S = lifts(), full = D.filter(w => w.k < today && w.k >= BACK(today, 7) && w.eaten && !w.partial), hit = full.filter(w => w.protein >= F.protein).length, scan = F.scans.at(-1), scan0 = F.scans[0];
+  const when = dow === 2 ? "Measure this morning, before eating" : tue === 1 ? "Measure tomorrow morning, before eating" : "Measure " + nice(BACK(today, -tue), { weekday: "long", month: "short", day: "numeric" });
+  // What it adds up to
+  const down = (dM != null && dM <= -.25) || (dM == null || dM < .25) && dFat && dFat.v <= -1, up = (dM != null && dM >= .5) || (dM == null || dM > -.25) && dFat && dFat.v >= 1.5, str = S.n >= 3 ? S.pct : null;
+  const say = !first ? ["Starts with your first weigh-in.", ""] : !ready && dM == null ? [`Building your starting point. First read around ${nice(BACK(first, -14), { month: "short", day: "numeric" })}.`, ""] : down ? (str == null ? ["Losing fat. Log more workouts to check muscle.", "good"] : str < -3 ? ["Losing fat, but strength is slipping. Eat a little more, protein first.", "neg"] : ["Losing fat, keeping muscle.", "good"]) : up ? ["Fat is creeping up. Check your weekly calories.", "neg"] : str > 3 ? ["Getting stronger while fat holds steady.", "good"] : ["Holding steady. If this lasts 3 to 4 weeks, trim calories slightly.", ""];
+  const line = (n, v, note, c = "") => `<div class="body"><b>${n}</b><strong>${v}</strong><small class="${c}">${note}</small></div>`, tone = (d, good, t) => !d || Math.abs(d.v) < t ? "" : (d.v < 0) === good ? "good" : "neg";
+  return `<section class="card" id="bodycard"><h2>Body</h2>${bf == null ? "" : `<p class="huge">${bf.toFixed(1)}%<span>body fat, goal ${F.fatGoal || 20}%</span></p>`}<p class="say ${say[1]}">${say[0]}</p>
+${line("Waist", m1 ? m1.waist + " in" : "–", (m1 ? (dM == null ? "Starting point" : Math.abs(dM) < .05 ? "No change" : `${dM < 0 ? "Down" : "Up"} ${+Math.abs(dM).toFixed(2)} in since ${nice(old.k, { month: "short", day: "numeric" })}`) + `. Goal is under ${F.waistGoal || 37}` + (due ? ". " + when : "") : when), dM == null ? "" : dM <= -.25 ? "good" : dM >= .5 ? "neg" : "")}
+${line("Fat", fat == null ? "–" : fat.toFixed(1) + " lb", dFat ? dFat.t : "This should go down", tone(dFat, true, 1))}
+${line("Muscle and lean", fat == null ? "–" : lean.toFixed(1) + " lb", dLean ? dLean.t : "This should hold steady or go up", tone(dLean, false, 1.5))}
+${line("Strength", S.pct == null ? "–" : (S.pct < 0 ? "−" : "+") + Math.abs(S.pct).toFixed(0) + "%", S.pct == null ? (S.any ? "Starting point saved. Compares after you repeat a workout" : "Starts with your first logged workout") : `${S.up} of ${S.n} lifts are up`, S.pct == null ? "" : S.pct > 1 ? "good" : S.pct < -3 ? "neg" : "")}
+${line("Protein", full.length ? `${hit} of ${full.length}` : "–", full.length ? `Days at ${F.protein} g or more, last 7 days` : "Starts tomorrow", full.length && hit >= full.length * .7 ? "good" : "")}
+${line("Weight", wt == null ? "–" : wt.toFixed(1) + " lb", dWt ? dWt.t : now.length > 1 ? `Average of ${now.length} weigh-ins this week` : now.length ? "One weigh-in so far" : "No weigh-ins yet")}
+${line("DEXA scan", scan ? scan.bf + "%" : "–", scan ? `${nice(scan.k, { month: "short", day: "numeric" })}${scan.lean ? `, ${scan.lean} lb lean` : ""}${scan !== scan0 ? `. ${scan.bf <= scan0.bf ? "Down" : "Up"} ${Math.abs(scan.bf - scan0.bf).toFixed(1)} points since ${nice(scan0.k, { month: "short", day: "numeric" })}` : ""}` : "Optional. Your result goes here")}
+<p class="key">${fat == null ? "" : `At ${F.fatGoal || 20}% with the muscle you have now, you'd weigh about ${Math.round(lean / (1 - (F.fatGoal || 20) / 100))} lb. `}Body fat, fat, lean and weight are 7-day averages, because the scale moves with water.</p></section>`;
+}
 function progress() {
   const F = feed(), { base, protein, stepGoal, goal, plan, days } = F, cal = v => Math.round(Math.abs(v)).toLocaleString("en-US"), // Every calorie number is measured against the budget: a plain number is over, a minus is under. Movement is the exception, a plus, because it is a bonus
     vs = v => (Math.round(v) < 0 ? "−" : "") + cal(v), extra = v => "+" + cal(v), tone = v => Math.round(v) > 0 ? "neg" : Math.round(v) < 0 ? "good" : "", word = v => Math.round(v) > 0 ? "over" : Math.round(v) < 0 ? "under" : "right on budget";
@@ -198,7 +238,6 @@ function progress() {
   const bar = (v, max, over) => `<div class="bar${over ? " over" : ""}"><i style="width:${Math.min(100, Math.max(0, v / max * 100)).toFixed(1)}%"></i></div>`;
   const full = week.filter(w => w.k < today && w.eaten && !w.partial), past = full.reduce((q, w) => q + w.eaten - w.budget, 0), counts = !!eaten && !now.partial, total = past + (counts ? -left : 0), n = full.length + counts, wtop = Math.max(...week.map(w => Math.max(w.eaten || 0, w.budget || base)));
   const did = week.filter(w => w.workout), st = week.filter(w => w.final && w.k < today), avg = st.length ? Math.round(st.reduce((q, w) => q + w.final, 0) / st.length) : null, other = F.other.filter(f => f[0] >= week[0].k && f[0] <= week[6].k);
-  const wt = Object.entries(days).filter(([, w]) => w.weight).sort((p, q) => p[0] < q[0] ? -1 : 1).map(([k, w]) => ({ k, w: w.weight })), last = wt.at(-1);
   const add = L => L.reduce((q, z) => q.map((v, i) => v + z.v[i]), [0, 0, 0, 0]), T = add(F.food.filter(f => f.date === today)), macro = (n, v, max) => `<div><b>${n}</b><span>${Math.round(v)} of ${max} g</span>${bar(v, max)}</div>`;
   // Meals, one day at a time
   const list = [...new Set([...F.food.map(f => f.date), today])].sort(); if (!list.includes(mealDay)) mealDay = today;
@@ -211,12 +250,12 @@ function progress() {
 <section class="card"><h2>Calories this week</h2>${n ? `<p class="huge ${tone(total)}">${vs(total)}<span>${word(total)} so far</span></p>` : `<p>Your running total starts when you log food.</p>`}
 <div class="eq"><div><b class="${tone(past)}">${full.length ? vs(past) : "–"}</b><span>${full.length ? `${word(past)}, ${full.length === 1 ? "1 earlier day" : full.length + " earlier days"}` : "no earlier days yet"}</span></div><div><b class="${counts ? tone(-left) : ""}">${counts ? vs(-left) : "–"}</b><span>${counts ? word(-left) + " today" : now.partial ? "today, partly logged" : "today, no food yet"}</span></div></div>
 <div class="days">${week.map(w => { const b = w.k === today ? base + bonus : w.budget || base, o = w.eaten ? w.eaten - b : 0; return `<span>${short(w.k)}</span><div class="bar${o > 0 ? " over" : ""}${w.partial ? " part" : ""}"><i style="width:${((w.eaten || 0) / wtop * 100).toFixed(1)}%"></i><u style="left:${Math.min(100, b / wtop * 100).toFixed(1)}%"></u></div><span class="num">${!w.eaten ? "" : w.partial ? "partial" : vs(o) + " " + (Math.round(o) ? word(o) : "even")}</span>`; }).join("")}</div><p class="key">A minus means under budget. The line on each bar is that day's budget.</p></section>
+${bodyCard(F)}
 <section class="card"><div class="dayhead"><button id="mealPrev" aria-label="Earlier day" ${at ? "" : "disabled"}>‹</button><h2>Meals ${mealDay === today ? "today" : nice(mealDay, { weekday: "short", month: "short", day: "numeric" })}</h2><button id="mealNext" aria-label="Later day" ${at < list.length - 1 ? "" : "disabled"}>›</button></div>
 ${L.length ? `<table class="meals"><thead><tr><th></th><td>Cal</td><td>Protein</td><td>Carbs</td><td>Fat</td></tr></thead><tbody>${names.map(n => { const Z = L.filter(f => f.meal === n); const id = mealDay + "|" + n, on = openMeals.has(id), most = [0, 1, 2, 3].map(i => Z.length > 1 ? Math.max(...Z.map(f => f.v[i])) : 0); // biggest source in each column is bold
     return `<tr class="meal"><th><button data-meal="${esc(id)}" aria-expanded="${on}">${esc(n)}</button></th>${add(Z).map(v => `<td>${Math.round(v).toLocaleString("en-US")}</td>`).join("")}</tr>` + (on ? [...Z].sort((p, q) => q.v[0] - p.v[0]).map(f => `<tr><th>${esc(f.n)}</th>${f.v.map((v, i) => `<td${v && v === most[i] ? ' class="top"' : ""}>${Math.round(v).toLocaleString("en-US")}</td>`).join("")}</tr>`).join("") : ""); }).join("")}${tr("Day total", add(L), "total")}</tbody></table><p class="key">Tap a meal to see what's in it. The biggest number in each column is bold.</p>` : `<p>Nothing logged yet.</p>`}</section>
 <section class="card"><h2>Exercise this week</h2><p class="huge">${did.length}<span>of ${plan} strength workouts</span></p>${bar(did.length, plan)}${did.map(w => `<p>${short(w.k)}: ${esc(w.workout)}</p>`).join("")}${other.map(f => `<p>${short(f[0])}: ${esc(f[1])}, ${esc(f[2])} min${+f[3] ? ", " + cal(+f[3]) + " calories" : ""}</p>`).join("")}<p><b>Average steps:</b> ${avg == null ? "starts tomorrow" : avg.toLocaleString("en-US") + " of " + stepGoal.toLocaleString("en-US")}</p></section>
-${sleepCard(days, Array.from({ length: 7 }, (_, i) => dayKey(new Date(y, m - 1, dd - 6 + i))))}
-<section class="card"><h2>Weight</h2>${last ? `<p class="huge">${last.w}<span>lb on ${nice(last.k, { month: "short", day: "numeric" })}</span></p><p>${last.w > goal ? (last.w - goal).toFixed(1) + " lb to your goal of " + goal : "At your goal of " + goal}.${wt.length > 1 ? ` ${Math.abs(last.w - wt[0].w).toFixed(1)} lb ${last.w <= wt[0].w ? "down" : "up"} since ${nice(wt[0].k, { month: "short", day: "numeric" })}.` : ""}</p>` : "<p>No weigh-ins yet.</p>"}</section>`;
+${sleepCard(days, Array.from({ length: 7 }, (_, i) => dayKey(new Date(y, m - 1, dd - 6 + i))))}`;
   $("prog").querySelectorAll("[data-meal]").forEach(b => b.onclick = () => { const id = b.dataset.meal; openMeals.has(id) ? openMeals.delete(id) : openMeals.add(id); progress(); [...$("prog").querySelectorAll("[data-meal]")].find(z => z.dataset.meal === id)?.focus({ preventScroll: true }); });
   $("moves").onclick = () => { movesOpen = !movesOpen; $("moves").setAttribute("aria-expanded", movesOpen); $("movelist").hidden = !movesOpen; };
   $("mealPrev").onclick = () => { mealDay = list[at - 1]; progress(); }; $("mealNext").onclick = () => { mealDay = list[at + 1]; progress(); };
