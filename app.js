@@ -81,7 +81,7 @@ function paint() {
   if (document.activeElement !== $("notes")) $("notes").value = cur.notes || "";
   const P = past(), mine = { date: today, vals: cur }, started = rows.some(r => text(mine, r));
   rows.forEach(r => { const h = P.find(h => text(h, r)), b = document.querySelector(`[data-last="${CSS.escape(r.key)}"]`); b.disabled = !h; b._h = h; b.textContent = h ? "last " + text(h, r) : ""; b.setAttribute("aria-label", h ? "Use last time: " + text(h, r) : "No earlier number"); });
-  $("count").textContent = rows.filter(r => r.f.every(f => cur[r.key + f] != null && cur[r.key + f] !== "")).length + " of " + rows.length + " sets logged";
+  $("count").textContent = rows.filter(r => r.f.every(f => cur[r.key + f] != null && cur[r.key + f] !== "")).length + " of " + rows.length + " sets logged" + (cur.cal ? ", " + cur.cal + " cal" : "");
   $("finish").textContent = cur.done === "yes" ? "Finished. Tap to reopen" : "Finish workout";
   const l = P[0], asked = l && joints.some(([k]) => l.vals["next_" + k] != null && l.vals["next_" + k] !== "");
   $("nextday").hidden = !l || asked || !joints.length; if (l) $("ndwhen").textContent = "After " + nice(l.date) + ". If anything was above 3 or still sore the next day, go lighter today.";
@@ -96,7 +96,7 @@ function toRows(vals) {
   const out = [], add = (k, ex, set, target, side, unit) => { if (vals[k] != null && vals[k] !== "") out.push({ k, ex, set, target, side, v: vals[k], unit }); };
   rows.forEach(r => r.f.forEach(f => add(r.key + f, r.x.n, r.i + 1, r.t, f === "L" ? "Left" : f === "R" ? "Right" : "", UNIT[r.x.kind])));
   joints.forEach(([k, n]) => { add("during_" + k, "Soreness: " + n, "", "During", "", "0-10"); add("next_" + k, "Soreness: " + n, "", "Next morning", "", "0-10"); });
-  add("notes", "Notes", "", "", "", ""); add("done", "Finished", "", "", "", "");
+  add("cal", "Workout calories", "", "", "", "cal"); add("notes", "Notes", "", "", "", ""); add("done", "Finished", "", "", "", "");
   return out;
 }
 function queue(id, vals) { vals = { ...vals }; pend[id] = { id, title: W.title, vals, done: vals.done === "yes", rows: toRows(vals) }; put("pend", pend); clearTimeout(tm); tm = setTimeout(flush, 900); }
@@ -116,7 +116,15 @@ async function refresh() {
   try { const j = await api({ action: "load" }); data = { plan: j.plan, schedule: j.schedule, sessions: j.sessions }; put("data", data); return true; }
   catch (e) { if (e.kind === "code") throw e; return false; }
 }
-const change = () => { queue(wid + "_" + today, cur); paint(); };
+// Calories for this workout: the full-workout number, times the share of sets done, times how today compares with the last five sessions
+function credit() {
+  const full = +((data.schedule || []).find(s => s.Day === "Progress")?.Note || "").split("#")[0].split("|")[5] || 150, P = past().slice(0, 5);
+  const avg = z => z.reduce((q, v) => q + v, 0) / z.length, nums = (v, r) => r.f.map(f => v[r.key + f]).filter(z => typeof z === "number" && z > 0);
+  const share = rows.reduce((q, r) => q + r.f.filter(f => cur[r.key + f] != null && cur[r.key + f] !== "").length / r.f.length, 0) / rows.length;
+  const ratio = rows.map(r => { const now = nums(cur, r), was = P.map(h => nums(h.vals, r)).filter(z => z.length).map(avg); return !now.length ? null : was.length ? Math.min(2, Math.max(.5, avg(now) / avg(was))) : 1; }).filter(z => z != null);
+  return Math.round(full * share * (ratio.length ? Math.min(1.35, Math.max(.75, avg(ratio))) : 1));
+}
+const change = () => { assign(cur, "cal", credit() || null);  queue(wid + "_" + today, cur); paint(); };
 const num = v => v === "" ? null : isNaN(v) ? v : +v, assign = (o, k, v) => { if (v == null || v === "") delete o[k]; else o[k] = v; };
 $("blocks").addEventListener("change", e => { const k = e.target.dataset.k; if (k) { assign(cur, k, num(e.target.value)); change(); } });
 $("blocks").addEventListener("click", e => { const h = e.target.closest("[data-how]"); if (!h) return; const p = $(h.dataset.how); p.hidden = !p.hidden; h.setAttribute("aria-expanded", !p.hidden); });
