@@ -87,7 +87,7 @@ const merged = () => { const m = {}; for (const s of data.sessions || []) m[s.id
 const past = () => Object.entries(merged()).map(([id, vals]) => ({ id, vals, date: id.slice(-10) })).filter(s => s.id === wid + "_" + s.date && s.date < today && rows.some(r => text(s, r))).sort((a, b) => a.date < b.date ? 1 : -1);
 const text = (s, r) => { const v = r.f.map(f => s.vals[r.key + f]); return v.some(z => z != null && z !== "") ? v.map(z => z == null || z === "" ? "–" : z).join(" / ") : ""; };
 const opts = (a, first) => `<option value="">${first}</option>` + a.map(v => Array.isArray(v) ? `<option value="${v[0]}" data-t="${v[1]}">${v[1].includes("(") ? v[0] : v[1]}</option>` : `<option>${v}</option>`).join("");
-const painHTML = p => joints.map(([k, n]) => `<label for="${p}-${esc(k)}">${esc(n)}<select id="${p}-${esc(k)}" data-j="${esc(k)}">${opts(TEN, "–")}</select></label>`).join("");
+const painHTML = (p, js) => js.map(([k, n]) => `<label for="${p}-${esc(k)}">${esc(n)}<select id="${p}-${esc(k)}" data-j="${esc(k)}">${opts(TEN, "–")}</select></label>`).join("");
 
 let view = "prog", heading = ["", ""];
 const head = () => { const [t, w] = view === "prog" ? ["Progress", nice(today)] : heading; $("title").textContent = t; $("when").textContent = w; };
@@ -98,7 +98,7 @@ function show(id) {
   $("pick").value = W ? id : "";
   heading = [W ? W.title : s.Title || "Rest day", (W && id === s["Workout ID"] ? (s.open ? "In progress" : "Next workout") + (s.Note ? ", " + s.Note : "") : nice(today))]; head();
   $("none").hidden = !!W; $("after").hidden = !W; $("dock").hidden = !W || view !== "today"; $("blocks").innerHTML = "";
-  if (!W) { $("nextday").hidden = true; $("tbl").innerHTML = ""; $("empty").hidden = false; return; }
+  if (!W) { $("tbl").innerHTML = ""; $("empty").hidden = false; return; }
   W.blocks.forEach(b => b.o.forEach(({ x, i, w, rest }) => rows.push({ b, x, i, t: x.sets[i], w, rest, alt: b.x.indexOf(x) % 2, key: x.id + "_" + (i + 1), f: x.side ? ["L", "R"] : [""] })));
   const sel = (r, k, list, first, label, c = "") => `<select class="${c}" data-k="${esc(k)}" aria-label="${esc(r.x.n)} set ${r.i + 1}${label}">${opts(list, first)}</select>`;
   const field = (r, f, first) => `<div class="cell">${f ? `<i>${f}</i>` : ""}${sel(r, r.key + f, [...WEIGHTS[r.x.kind], SKIP], first, (f ? (f === "L" ? " left" : " right") : "") + ", " + UNIT[r.x.kind], r.x.kind)}</div>`;
@@ -122,7 +122,7 @@ function show(id) {
     });
     return `<section class="block" data-block="${W.blocks.indexOf(b)}"><h2>${esc(b.t)}</h2>${b.how ? `<p class="note">${esc(b.how)}</p>` : ""}${COLS}${out}</section>`;
   }).join("");
-  $("pain").innerHTML = painHTML("during"); $("ndpain").innerHTML = painHTML("next");
+  $("pain").innerHTML = painHTML("during", joints);
   cur = { ...(merged()[wid + "_" + today] || {}) };
   paint();
 }
@@ -152,8 +152,6 @@ function paint() {
   const said = P[0]?.vals.notes; $("lastnote").hidden = !said; $("lastnote").textContent = said ? "Your note from " + nice(P[0].date, { weekday: "short", month: "short", day: "numeric" }) + ": " + said : "";
   $("count").textContent = rows.filter(r => !skipped(cur, r) && r.f.every(f => cur[r.key + f] != null && cur[r.key + f] !== "")).length + " of " + rows.length + " sets logged" + (n => n ? ", " + n + " skipped" : "")(rows.filter(r => skipped(cur, r)).length) + (cur.cal ? ", " + cur.cal + " cal" : "");
   $("finish").textContent = cur.done === "yes" ? "Finished. Tap to reopen" : "Finish workout";
-  const l = P[0], asked = l && joints.some(([k]) => l.vals["next_" + k] != null && l.vals["next_" + k] !== "");
-  $("nextday").hidden = !l || asked || !joints.length; if (l) $("ndwhen").textContent = "After " + nice(l.date) + ". If anything was above 3 or still sore the next day, go lighter today.";
   const S = [...P.slice(0, started ? 4 : 5).reverse(), ...(started ? [mine] : [])]; let b0;
   const line = (n, f, c = "") => `<tr class="${c}"><th>${esc(n)}</th>${S.map(h => `<td>${esc(f(h))}</td>`).join("")}</tr>`, hd = t => `<tr class="hd"><th colspan="${S.length + 1}">${esc(t)}</th></tr>`;
   $("empty").hidden = !!S.length;
@@ -245,7 +243,12 @@ $("mark").addEventListener("click", e => { const b = e.target.closest("[data-m]"
 $("pain").addEventListener("change", e => { assign(cur, "during_" + e.target.dataset.j, num(e.target.value)); change(); });
 $("notes").addEventListener("input", e => { if (e.target._for !== wid + "_" + today) return; assign(cur, "notes", e.target.value); change(); });
 $("finish").onclick = () => { assign(cur, "done", cur.done === "yes" ? null : "yes"); change(); if (cur.done) tab("sheet"); };
-$("ndsave").onclick = () => { const l = past()[0], v = { ...l.vals }; let any = 0; $("ndpain").querySelectorAll("select").forEach(s => { if (s.value !== "") { v["next_" + s.dataset.j] = +s.value; any = 1; } }); if (!any) return say("Pick at least one number first."); say(""); queue(l.id, v); paint(); };
+$("ndsave").onclick = () => {
+  const m = morning(); if (!m) return askMorning(); const v = { ...m.vals }, rs = [...(pend[m.id]?.rows || Object.keys(v).filter(k => v[k] != null && v[k] !== "").map(k => ({ k, ex: "Earlier exercise", set: "", target: "", side: "", v: v[k], unit: "" })))]; let any = 0;
+  $("ndpain").querySelectorAll("select").forEach(s => { if (s.value === "") return; const k = "next_" + s.dataset.j; v[k] = +s.value; rs.push({ k, ex: "Soreness: " + m.w.joints.find(j => j[0] === s.dataset.j)[1], set: "", target: "Next morning", side: "", v: v[k], unit: "0-10" }); any = 1; });
+  if (!any) return say("Pick at least one number first."); say(""); pend[m.id] = { id: m.id, title: m.w.title, vals: v, done: v.done === "yes", rows: rs }; put("pend", pend); clearTimeout(tm); tm = setTimeout(flush, 900); if (W) paint(); askMorning();
+};
+$("ndskip").onclick = () => { const m = morning(); if (m) put("ndskip", m.id); askMorning(); };
 const TABS = { today: "tabToday", prog: "tabProg", sheet: "tabSheet" };
 const tab = v => { view = v; for (const [k, b] of Object.entries(TABS)) { $(k).hidden = k !== v; $(b).setAttribute("aria-pressed", k === v); } $("dock").hidden = v !== "today" || !W; $("pick").hidden = v === "prog"; head(); if (v === "prog") progress(); scrollTo(0, 0); awake(); };
 for (const [k, b] of Object.entries(TABS)) $(b).onclick = () => { tab(k); if (k === "prog") wake(); };
@@ -311,7 +314,21 @@ ${line("Weight", wt == null ? "–" : wt.toFixed(1) + " lb", dWt ? dWt.t : now.l
 ${line("DEXA scan", scan ? scan.bf + "%" : "–", scan ? `${nice(scan.k, { month: "short", day: "numeric" })}${scan.lean ? `, ${scan.lean} lb lean` : ""}${scan !== scan0 ? `. ${scan.bf <= scan0.bf ? "Down" : "Up"} ${Math.abs(scan.bf - scan0.bf).toFixed(1)} points since ${nice(scan0.k, { month: "short", day: "numeric" })}` : ""}` : "Optional. Your result goes here")}
 <p class="key">${fat == null ? "" : `At ${F.fatGoal || 20}% with the muscle you have now, you'd weigh about ${Math.round(lean / (1 - (F.fatGoal || 20) / 100))} lb. `}Body fat, fat, lean and weight are 7-day averages, because the scale moves with water.</p></section>`;
 }
+// The morning after a workout, Progress asks how it feels. It asks about the latest one from the last two days, by name, until it is answered or skipped
+function morning() {
+  const all = build(data.plan || []), d0 = new Date(today + "T12:00"), from = dayKey(new Date(d0 - 2 * 864e5));
+  return Object.entries(merged()).map(([id, vals]) => ({ id, vals, w: all[id.slice(0, -11)], date: id.slice(-10) })).filter(s => s.w?.joints.length && s.date < today && s.date >= from && (s.vals.done === "yes" || Object.keys(s.vals).some(k => ROW.test(k) && s.vals[k] !== SKIP)))
+    .sort((a, b) => a.date < b.date ? 1 : -1).slice(0, 1).find(s => !Object.keys(s.vals).some(k => k.startsWith("next_") && s.vals[k] != null && s.vals[k] !== "") && get("ndskip", "") !== s.id);
+}
+function askMorning() {
+  const m = morning(), c = $("nextday"); c.hidden = !m; if (!m) return c._for = null; if (c._for === m.id) return; c._for = m.id;
+  const ago = Math.round((new Date(today + "T12:00") - new Date(m.date + "T12:00")) / 864e5) === 1 ? "yesterday" : "on " + nice(m.date, { weekday: "long" });
+  $("ndT").textContent = "How do you feel after " + (ago === "yesterday" ? "yesterday's" : nice(m.date, { weekday: "long" }) + "'s") + " workout?";
+  $("ndwhen").textContent = m.w.title + ", done " + ago + ", " + nice(m.date, { month: "long", day: "numeric" }) + ". 0 is no soreness, 10 is the worst.";
+  $("ndpain").innerHTML = painHTML("next", m.w.joints);
+}
 function progress() {
+  askMorning();
   const up = sched(); $("upnext").hidden = !up.Title; $("upnext").innerHTML = up.Title ? `${up.open ? "Workout in progress" : "Next workout"}<b>${esc(up.Title)}</b>${[up.Note, up.last && !up.open ? "last done " + nice(up.last, { weekday: "short", month: "short", day: "numeric" }) : ""].filter(Boolean).map(esc).join(", ")}` : "";
   const F = feed(), { base, protein, stepGoal, goal, plan, days } = F, cal = v => Math.round(Math.abs(v)).toLocaleString("en-US"), // Every calorie number is measured against the budget: a plain number is over, one in parentheses is under. Movement is the exception, a plus, because it is a bonus
     vs = v => Math.round(v) < 0 ? `(${cal(v)})` : cal(v), extra = v => "+" + cal(v), tone = v => Math.round(v) > 0 ? "neg" : Math.round(v) < 0 ? "good" : "", word = v => Math.round(v) > 0 ? "over" : Math.round(v) < 0 ? "under" : "right on budget";
