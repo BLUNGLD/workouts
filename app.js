@@ -112,7 +112,8 @@ function paint() {
   document.querySelectorAll("[data-k]").forEach(s => set(s, cur[s.dataset.k]));
   document.querySelectorAll("[data-mark]").forEach(b => { const r = rows.find(r => r.key === b.dataset.mark), m = marks(cur, r); b.disabled = !r.f.some(f => cur[r.key + f] != null); b.textContent = m || "\u2013"; b.classList.toggle("on", !!m); b.setAttribute("aria-label", "Mark " + r.x.n + " set " + (r.i + 1) + (m ? ", now " + m : "")); });
   $("pain").querySelectorAll("select").forEach(s => set(s, cur["during_" + s.dataset.j]));
-  if (document.activeElement !== $("notes")) $("notes").value = cur.notes || "";
+  // The box belongs to one workout on one day. A change of either always resets it, even while it still has the keyboard
+  const box = $("notes"), whose = wid + "_" + today; if (box._for !== whose || document.activeElement !== box) box.value = cur.notes || ""; if (box._for !== whose) { box.blur(); box._for = whose; }
   const P = past(), mine = { date: today, vals: cur }, started = rows.some(r => text(mine, r));
   rows.forEach(r => {
     const h = P.find(h => text(h, r) && !r.f.some(f => h.vals[r.key + f] === SKIP)), b = document.querySelector(`[data-last="${CSS.escape(r.key)}"]`), v = h && r.f.map(f => h.vals[r.key + f]), n = h && (h.vals[r.key + "_n"] ?? planned(r)), m = h ? marks(h.vals, r) : "";
@@ -220,7 +221,7 @@ const markPaint = () => { $("mark").querySelectorAll("[data-m]").forEach(b => b.
 $("blocks").addEventListener("click", e => { const b = e.target.closest("[data-mark]"); if (!b) return; marking = rows.find(r => r.key === b.dataset.mark); $("markT").textContent = marking.x.n + ", set " + (marking.i + 1); markPaint(); $("mark").showModal(); });
 $("mark").addEventListener("click", e => { const b = e.target.closest("[data-m]"); if (b) { assign(cur, marking.key + b.dataset.m, b.dataset.v); change(); markPaint(); } else if (e.target.id === "mark" || e.target.id === "markX") $("mark").close(); });
 $("pain").addEventListener("change", e => { assign(cur, "during_" + e.target.dataset.j, num(e.target.value)); change(); });
-$("notes").addEventListener("input", e => { assign(cur, "notes", e.target.value); change(); });
+$("notes").addEventListener("input", e => { if (e.target._for !== wid + "_" + today) return; assign(cur, "notes", e.target.value); change(); });
 $("finish").onclick = () => { assign(cur, "done", cur.done === "yes" ? null : "yes"); change(); if (cur.done) tab("sheet"); };
 $("ndsave").onclick = () => { const l = past()[0], v = { ...l.vals }; let any = 0; $("ndpain").querySelectorAll("select").forEach(s => { if (s.value !== "") { v["next_" + s.dataset.j] = +s.value; any = 1; } }); if (!any) return say("Pick at least one number first."); say(""); queue(l.id, v); paint(); };
 const TABS = { today: "tabToday", prog: "tabProg", sheet: "tabSheet" };

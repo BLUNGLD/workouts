@@ -56,7 +56,7 @@ select{pointer-events:none}
 <div id="today"><section class="card" id="nextday" hidden><h2>How did you feel the next morning?</h2><p id="ndwhen"></p><div class="pain" id="ndpain"></div><button class="big" id="ndsave">Save</button></section>
 <section class="card" id="none" hidden><p>No workout sheet for today. Pick another one above if you want to train.</p></section><p id="lastnote" hidden></p><div id="blocks"></div>
 <div id="after"><section class="card"><h2>Soreness during the workout</h2><p>0 is none, 10 is the worst. Stop an exercise that goes above 3.</p><div class="pain" id="pain"></div></section>
-<section class="card"><h2><label for="notes">Notes</label></h2><textarea id="notes" maxlength="900" placeholder="What to change next time, seat settings, anything that felt off"></textarea><button class="big" id="finish">Finish workout</button></section></div>
+<section class="card"><h2><label for="notes">Notes</label></h2><textarea id="notes" autocomplete="off" maxlength="900" placeholder="What to change next time, seat settings, anything that felt off"></textarea><button class="big" id="finish">Finish workout</button></section></div>
 <section class="card"><button class="plain" id="forget">Remove code from this phone</button></section></div>
 <div id="prog" hidden><button id="upnext" type="button"></button><div id="cards"></div></div>
 <div id="sheet" hidden><p id="empty">Finished sets show up here, one column per workout day.</p><div class="scroll"><table id="tbl"></table></div></div></main>
