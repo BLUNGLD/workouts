@@ -25,6 +25,25 @@ function nextUp(r, v, w) {
   if (typeof v === "number" && (k === "machine" || k === "reps" || k === "seconds")) return Math.max({ machine: 10, reps: 1, seconds: 5 }[k], v + d * { machine: 10, reps: 1, seconds: 5 }[k]);
   const L = WEIGHTS[k].map(z => Array.isArray(z) ? z[0] : z).filter(z => z !== "Other"), i = L.indexOf(v); return i < 0 ? null : L[Math.min(L.length - 1, Math.max(0, i + d))];
 }
+const LOADS = ["dumbbell", "belt", "machine"], COLORS = ["band", "cord"];
+const firstOf = z => Array.isArray(z) ? z[0] : z;
+// A plan note that opens with [2026-12-28] was written after that day's workout, so it beats that day's numbers. Later workouts beat it again
+const DATED = /^\[(\d{4}-\d\d-\d\d)\]\s*/, coached = (r, h) => !!h && h.date <= (DATED.exec(r.w || "")?.[1] || "");
+// The weight a box suggests, one per side: a fresh note, then last time (his arrow, or the same again), then the plan's first guess. After that it follows what he really used earlier today
+function suggest(r, h, base, recs) {
+  const k = r.x.kind, w = (r.w || "").replace(DATED, ""), fresh = coached(r, h), L = (WEIGHTS[k] || []).map(firstOf), got = q => q.f.every(f => cur[q.key + f] != null && cur[q.key + f] !== SKIP);
+  if (![...LOADS, ...COLORS].includes(k)) return null;
+  const arrow = !fresh && h?.vals[r.key + "_w"], was = !fresh && h ? r.f.map(f => h.vals[r.key + f]) : null, up = arrow && r.f.map(f => nextUp(r, h.vals[r.key + f], arrow));
+  const lb = LOADS.includes(k) && /(\d+(?:\.\d+)?)(?: or \d+)? lb/.exec(w), color = COLORS.includes(k) && L.find(z => new RegExp("\\b" + z + "\\b", "i").test(w));
+  const own = up && up.every(z => z != null) ? up : was && was.every(z => L.includes(z)) ? was : lb ? r.f.map(() => +lb[1]) : color ? r.f.map(() => color) : null; base[r.key] = own;
+  const before = rows.slice(0, rows.indexOf(r)).filter(got), mates = before.filter(q => q.x === r.x), last = mates[mates.length - 1], from = q => r.f.map((f, i) => cur[q.key + (q.f[i] ?? q.f[0])]);
+  if (/\bsame\b/i.test(w)) {
+    const all = rows.slice(0, rows.indexOf(r)), prev = all.filter(q => COLORS.includes(k) ? q.x.kind === k : q.x === r.x).pop(), twin = lb ? mates.find(q => q.t === r.t) : prev;
+    if (twin && got(twin)) return from(twin); if (!lb && !was && twin && recs[twin.key]) return r.f.map((f, i) => recs[twin.key][i] ?? recs[twin.key][0]);
+  }
+  if (last && LOADS.includes(k) && own && base[last.key]) return r.f.map((f, i) => { const want = own[i] + from(last)[i] - base[last.key][i]; return L.reduce((a, z) => Math.abs(z - want) < Math.abs(a - want) ? z : a); });
+  return own || (last ? from(last) : h ? r.f.map(f => h.vals[r.key + f]) : null);
+}
 const TEN = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
 let code = get("code", ""), data = get("data", null), pend = get("pend", {}), today = dayKey(), wid = "", W = null, rows = [], joints = [], cur = null, busy = false, tm;
 
@@ -88,7 +107,7 @@ function show(id) {
   const line = (r, i) => { const k = r.x.kind, hold = /^(\d+) sec/.exec(r.t), n = planned(r), t = esc(r.t), wide = k === "heel", inReps = k === "reps" || k === "seconds", extra = wide ? r.t : (/^\d+ (each .*)$/.exec(r.t) || [])[1];
     const F = first => `<div class="stack">${r.f.map(f => field(r, f, first)).join("")}</div>`;
     const reps = wide ? "" : r.x.goal ? `<div class="mini"><small>Goal</small><span class="fix">${t}</span></div>` : inReps ? F("\u2013/" + (parseInt(r.t) || "")) : n ? `<div class="cell">${sel(r, r.key + "_n", WEIGHTS.reps, n, ", reps done", "reps")}</div>` : `<span class="fix">${t}</span>`;
-    return `<div class="row${wide ? " wide" : ""}" data-row="${i}"><div><em>Next</em>${r.x.how ? `<button class="name" data-how="how${i}" aria-expanded="false" aria-controls="how${i}"><span>${esc(r.x.n)}</span></button>` : `<b>${esc(r.x.n)}</b>`}${extra ? `<small>${esc(extra)}</small>` : ""}</div><button class="last" data-last="${esc(r.key)}" disabled></button>${reps}${r.x.goal ? `<div class="mini"><small>Actual</small>${F("\u2013")}</div>` : inReps ? "<span></span>" : F(UNIT[k])}${k === "bike" || wide ? "<span></span>" : `<button class="mark" data-mark="${esc(r.key)}" disabled></button>`}<p class="try" data-try="${esc(r.key)}" data-w="${esc(r.w || "")}" hidden></p>${hold ? `<button class="hold" data-s="${hold[1]}">Start ${hold[1]} sec</button>` : ""}</div>${r.x.how ? `<div class="how" id="how${i}" hidden>${withVideos(r.x.how)}</div>` : ""}`; };
+    return `<div class="row${wide ? " wide" : ""}" data-row="${i}"><div><em>Next</em>${r.x.how ? `<button class="name" data-how="how${i}" aria-expanded="false" aria-controls="how${i}"><span>${esc(r.x.n)}</span></button>` : `<b>${esc(r.x.n)}</b>`}${extra ? `<small>${esc(extra)}</small>` : ""}</div><button class="last" data-last="${esc(r.key)}" disabled></button>${reps}${r.x.goal ? `<div class="mini"><small>Actual</small>${F("\u2013")}</div>` : inReps ? "<span></span>" : F(UNIT[k])}${k === "bike" || wide ? "<span></span>" : `<button class="mark" data-mark="${esc(r.key)}" disabled></button>`}<p class="try" data-try="${esc(r.key)}" data-w="${esc((r.w || "").replace(DATED, ""))}" hidden></p>${hold ? `<button class="hold" data-s="${hold[1]}">Start ${hold[1]} sec</button>` : ""}</div>${r.x.how ? `<div class="how" id="how${i}" hidden>${withVideos(r.x.how)}</div>` : ""}`; };
   // What to do after a set: seconds of rest, 0 is go straight on, blank says nothing
   const after = (r, n) => r.rest == null || r.rest === "" || !isFinite(r.rest) || !n ? "" : +r.rest ? `<button class="rest" data-after="${rows.indexOf(r)}" data-s="${+r.rest}"><b>Rest ${+r.rest} seconds</b><span>Tap to start timer</span></button>` : n.b === r.b && (n.i === r.i || n.x === r.x) ? `<p class="join" data-after="${rows.indexOf(r)}">then straight into</p>` : `<p class="go" data-after="${rows.indexOf(r)}">No rest, go straight on</p>`;
   $("blocks").innerHTML = W.blocks.map(b => {
@@ -115,12 +134,14 @@ function paint() {
   // The box belongs to one workout on one day. A change of either always resets it, even while it still has the keyboard
   const box = $("notes"), whose = wid + "_" + today; if (box._for !== whose || document.activeElement !== box) box.value = cur.notes || ""; if (box._for !== whose) { box.blur(); box._for = whose; }
   const P = past(), mine = { date: today, vals: cur }, started = rows.some(r => text(mine, r));
+  const base = {}, recs = {};
   rows.forEach(r => {
     const h = P.find(h => text(h, r) && !r.f.some(f => h.vals[r.key + f] === SKIP)), b = document.querySelector(`[data-last="${CSS.escape(r.key)}"]`), v = h && r.f.map(f => h.vals[r.key + f]), n = h && (h.vals[r.key + "_n"] ?? planned(r)), m = h ? marks(h.vals, r) : "";
     b.disabled = !h; b._h = h; b.innerHTML = h ? `<span>${esc(both(v))}${r.x.kind === "seconds" ? "s" : ""}</span>${n ? `<wbr><span>\u00d7${n}</span>` : ""}${m ? `<b>${esc(m)}</b>` : ""}` : "\u2013"; b.setAttribute("aria-label", h ? "Use last time: " + both(v) : "No earlier number");
     // The arrow from last time beats the plan's own note
-    const w = h?.vals[r.key + "_w"], to = w && r.f.map(f => nextUp(r, h.vals[r.key + f], w)), t = document.querySelector(`[data-try="${CSS.escape(r.key)}"]`), ok = to && to.every(z => z != null);
-    t.textContent = ok ? `${w} Try ${both(to)}${r.x.kind === "band" || r.x.kind === "cord" ? "" : " " + UNIT[r.x.kind]}` : t.dataset.w; t.hidden = !t.textContent;
+    const w = !coached(r, h) && h?.vals[r.key + "_w"], to = w && r.f.map(f => nextUp(r, h.vals[r.key + f], w)), t = document.querySelector(`[data-try="${CSS.escape(r.key)}"]`), ok = to && to.every(z => z != null);
+    const rec = recs[r.key] = suggest(r, h, base, recs), unit = COLORS.includes(r.x.kind) ? "" : " " + UNIT[r.x.kind]; if (LOADS.includes(r.x.kind) || COLORS.includes(r.x.kind)) r.f.forEach((f, i) => { const s = document.querySelector(`#blocks select[data-k="${CSS.escape(r.key + f)}"]`); s.options[0].text = rec ? rec[i] : UNIT[r.x.kind]; if (rec) s.dataset.rec = rec[i]; else delete s.dataset.rec; });
+    t.textContent = ok ? `${w} Try ${both(rec || to)}${unit}` : rec && LOADS.includes(r.x.kind) ? t.dataset.w.replace(/\d+(?:\.\d+)?(?: or \d+)? lb/, both(rec) + " lb") : t.dataset.w; t.hidden = !t.textContent;
   });
   // Where he is: finished sets go dark gray, and the first open one after the last finished set is marked Next
   const done = rows.map(r => r.f.every(f => cur[r.key + f] != null && cur[r.key + f] !== "")), far = done.lastIndexOf(true); let next = done.findIndex((d, i) => !d && i > far); if (next < 0) next = done.indexOf(false); if (cur.done === "yes") next = -1;
@@ -208,7 +229,8 @@ document.addEventListener("click", e => {
   $("pickerO").innerHTML = full.map(o => `<button type="button" data-v="${esc(o.value)}" aria-pressed="${o.selected}">${esc(o.dataset.t || o.text)}</button>`).join("");
   $("pickerS").hidden = !skip; $("pickerS").setAttribute("aria-pressed", !!skip?.selected);
   $("pickerC").hidden = !none || el.value === "" || el.id === "pick";
-  $("picker").showModal(); const on = $("pickerO").querySelector("[aria-pressed=true]"); $("pickerO").scrollTop = on ? on.offsetTop - $("pickerO").offsetTop - 120 : 0;
+  const rec = none ? [...$("pickerO").children].find(b => el.value === "" && b.dataset.v === el.dataset.rec) : null; if (rec) rec.classList.add("rec");
+  $("picker").showModal(); const on = $("pickerO").querySelector("[aria-pressed=true],.rec"); $("pickerO").scrollTop = on ? on.offsetTop - $("pickerO").offsetTop - 120 : 0;
 });
 const choose = v => { let el = picking; $("picker").close(); if (el && !el.isConnected) el = el.dataset.k ? document.querySelector(`[data-k="${CSS.escape(el.dataset.k)}"]`) : $(el.id); if (el) { el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); } picking = null; };
 $("picker").addEventListener("click", e => { const b = e.target.closest("[data-v]"); if (b) choose(b.dataset.v); else if (e.target.id === "pickerS") choose(SKIP); else if (e.target.id === "pickerC") choose(""); else if (e.target.id === "picker" || e.target.id === "pickerX") $("picker").close(); });
