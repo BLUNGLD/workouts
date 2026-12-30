@@ -10,8 +10,9 @@ const WEIGHTS = { dumbbell: [3, 5, 8, 10, 12, 15, 20, 25, 30, 35, 40, 45], machi
   band: [["Red", "Red (light)"], ["Blue", "Blue (medium)"], ["Green", "Green (heavy)"], ["Black", "Black (x-heavy)"], ["Purple", "Purple (ultra)"], ["Other", "Other band"]],
   belt: [6, 10, 16, 20, 24, 30, 40, 50, 60, 70, 80, 90], // two equal dumbbells on a belt, total
   heel: [["Full", "Full stack"], ["Half", "Half wedges"], ["Flat", "No wedges"]], // most lift first
-  cord: [["Purple", "Purple (7 lb)"], ["Yellow", "Yellow (10 lb)"], ["Red", "Red (15 lb)"]] }; // lightest first
-const UNIT = { belt: "lb", bike: "cal", band: "band", cord: "cord", heel: "lift", reps: "reps", seconds: "sec", machine: "lb", dumbbell: "lb" };
+  cord: [["Purple", "Purple (7 lb)"], ["Yellow", "Yellow (10 lb)"], ["Red", "Red (15 lb)"]], // lightest first
+  flexbar: [["Red", "Red (light)"], ["Green", "Green (medium)"]] };
+const UNIT = { belt: "lb", bike: "cal", band: "band", cord: "cord", flexbar: "bar", heel: "lift", reps: "reps", seconds: "sec", machine: "lb", dumbbell: "lb" };
 const SKIP = "Skipped", skipped = (vals, r) => r.f.every(f => vals[r.key + f] === SKIP); // every set can be marked skipped: no calories, never offered as last time
 // In a How to cell, {Name|https://youtube link} becomes a button that opens the video
 const withVideos = t => esc(t).replace(/\s*\{([^{}|]+)\|(https:\/\/(?:www\.)?youtube\.com\/[\w\/?=-]+)\}/g, (_, n, u) => `<a class="vid" href="${u}" target="_blank" rel="noopener noreferrer">\u25B6 ${n}</a>`);
@@ -25,7 +26,7 @@ function nextUp(r, v, w) {
   if (typeof v === "number" && (k === "machine" || k === "reps" || k === "seconds")) return Math.max({ machine: 10, reps: 1, seconds: 5 }[k], v + d * { machine: 10, reps: 1, seconds: 5 }[k]);
   const L = WEIGHTS[k].map(z => Array.isArray(z) ? z[0] : z).filter(z => z !== "Other"), i = L.indexOf(v); return i < 0 ? null : L[Math.min(L.length - 1, Math.max(0, i + d))];
 }
-const LOADS = ["dumbbell", "belt", "machine"], COLORS = ["band", "cord"];
+const LOADS = ["dumbbell", "belt", "machine"], COLORS = ["band", "cord", "flexbar"];
 const firstOf = z => Array.isArray(z) ? z[0] : z;
 // A plan note that opens with [2026-12-28] was written after that day's workout, so it beats that day's numbers. Later workouts beat it again
 const DATED = /^\[(\d{4}-\d\d-\d\d)\]\s*/, coached = (r, h) => !!h && h.date <= (DATED.exec(r.w || "")?.[1] || "");
@@ -170,7 +171,8 @@ function toRows(vals) {
   const have = new Set(out.map(o => o.k)); Object.keys(vals).forEach(k => { if (!have.has(k)) add(k, "Earlier exercise", "", "", "", ""); }); // sets of an exercise the plan has since dropped stay in the log
   return out;
 }
-function queue(id, vals) { vals = { ...vals }; pend[id] = { id, title: W.title, vals, done: vals.done === "yes", rows: toRows(vals) }; put("pend", pend); clearTimeout(tm); tm = setTimeout(flush, 900); }
+const counts = id => (data.schedule || []).some(s => s["Workout ID"] === id); // short extras that are not in the Schedule tab never count as the day's workout
+function queue(id, vals) { vals = { ...vals }; pend[id] = { id, title: W.title, vals, done: vals.done === "yes" && counts(wid), rows: toRows(vals) }; put("pend", pend); clearTimeout(tm); tm = setTimeout(flush, 900); }
 async function flush() {
   if (busy || !code || !Object.keys(pend).length) return; busy = true;
   try {
@@ -247,7 +249,7 @@ $("finish").onclick = () => { assign(cur, "done", cur.done === "yes" ? null : "y
 $("ndsave").onclick = () => {
   const m = morning(); if (!m) return askMorning(); const v = { ...m.vals }, rs = [...(pend[m.id]?.rows || Object.keys(v).filter(k => v[k] != null && v[k] !== "").map(k => ({ k, ex: "Earlier exercise", set: "", target: "", side: "", v: v[k], unit: "" })))]; let any = 0;
   $("ndpain").querySelectorAll("select").forEach(s => { if (s.value === "") return; const k = "next_" + s.dataset.j; v[k] = +s.value; rs.push({ k, ex: "Soreness: " + m.w.joints.find(j => j[0] === s.dataset.j)[1], set: "", target: "Next morning", side: "", v: v[k], unit: "0-10" }); any = 1; });
-  if (!any) return say("Pick at least one number first."); say(""); pend[m.id] = { id: m.id, title: m.w.title, vals: v, done: v.done === "yes", rows: rs }; put("pend", pend); clearTimeout(tm); tm = setTimeout(flush, 900); if (W) paint(); askMorning();
+  if (!any) return say("Pick at least one number first."); say(""); pend[m.id] = { id: m.id, title: m.w.title, vals: v, done: v.done === "yes" && counts(m.w.id), rows: rs }; put("pend", pend); clearTimeout(tm); tm = setTimeout(flush, 900); if (W) paint(); askMorning();
 };
 $("ndskip").onclick = () => { const m = morning(); if (m) put("ndskip", m.id); askMorning(); };
 const TABS = { today: "tabToday", prog: "tabProg", sheet: "tabSheet" };
