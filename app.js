@@ -80,7 +80,8 @@ function sched() {
     if (k === today && n && v.done !== "yes") open = w;
     if ((v.done === "yes" || (k < today && n >= of / 2)) && k > (last[w] || "")) last[w] = k; // forgot to tap Finish: half the sets is enough
   }
-  const s = rot.find(z => z["Workout ID"] === open) || rot.reduce((q, z) => !q || (last[z["Workout ID"]] || "") < (last[q["Workout ID"]] || "") ? z : q, null);
+  const line = z => last[z["Workout ID"]] || z["Counts as done"] || ""; // a new workout can be given its place in line before it has ever been done
+  const s = rot.find(z => z["Workout ID"] === open) || rot.reduce((q, z) => !q || line(z) < line(q) ? z : q, null);
   return s ? { ...s, last: last[s["Workout ID"]] || "", open: !!open } : {};
 }
 const merged = () => { const m = {}; for (const s of data.sessions || []) m[s.id] = s.vals; for (const [id, s] of Object.entries(pend)) m[id] = s.vals; return m; };
