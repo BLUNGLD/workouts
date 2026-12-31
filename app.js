@@ -104,7 +104,9 @@ function show(id) {
   W.blocks.forEach(b => b.o.forEach(({ x, i, w, rest }) => rows.push({ b, x, i, t: x.sets[i], w, rest, alt: b.x.indexOf(x) % 2, key: x.id + "_" + (i + 1), f: x.side ? ["L", "R"] : [""] })));
   const sel = (r, k, list, first, label, c = "") => `<select class="${c}" data-k="${esc(k)}" aria-label="${esc(r.x.n)} set ${r.i + 1}${label}">${opts(list, first)}</select>`;
   const field = (r, f, first) => `<div class="cell">${f ? `<i>${f}</i>` : ""}${sel(r, r.key + f, [...WEIGHTS[r.x.kind], SKIP], first, (f ? (f === "L" ? " left" : " right") : "") + ", " + UNIT[r.x.kind], r.x.kind)}</div>`;
-  const COLS = `<div class="row cols" aria-hidden="true"><span></span><span>Last</span><span>Reps</span><span>Weight</span><span>Mark</span></div>`;
+  // Column labels follow what the block logs: the bike logs calories, and holds log time
+  const cols = b => { const R = rows.filter(r => r.b === b), bike = R.every(r => r.x.kind === "bike"), time = R.every(r => /\b(sec|min)\b/.test(r.t));
+    return `<div class="row cols" aria-hidden="true"><span></span><span>Last</span><span>${time ? "Time" : "Reps"}</span><span>${bike ? "Calories" : "Weight"}</span><span>${bike ? "" : "Mark"}</span></div>`; };
   // One line per set: the name opens its how-to, then last time, reps, weight and his own marks. A hold gets its own timer
   const line = (r, i) => { const k = r.x.kind, hold = /^(\d+) sec/.exec(r.t), n = planned(r), t = esc(r.t), wide = k === "heel", inReps = k === "reps" || k === "seconds", extra = wide ? r.t : (/^\d+ (each .*)$/.exec(r.t) || [])[1];
     const F = first => `<div class="stack">${r.f.map(f => field(r, f, first)).join("")}</div>`;
@@ -122,7 +124,7 @@ function show(id) {
       if (open && !same) { out += "</div>"; open = false; }
       if (!same) out += after(r, n);
     });
-    return `<section class="block" data-block="${W.blocks.indexOf(b)}"><h2>${esc(b.t)}</h2>${b.how ? `<p class="note">${esc(b.how)}</p>` : ""}${COLS}${out}</section>`;
+    return `<section class="block" data-block="${W.blocks.indexOf(b)}"><h2>${esc(b.t)}</h2>${b.how ? `<p class="note">${esc(b.how)}</p>` : ""}${cols(b)}${out}</section>`;
   }).join("");
   $("pain").innerHTML = painHTML("during", joints);
   cur = { ...(merged()[wid + "_" + today] || {}) };
