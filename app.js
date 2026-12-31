@@ -141,7 +141,7 @@ function paint() {
   const base = {}, recs = {};
   rows.forEach(r => {
     const h = P.find(h => text(h, r) && !r.f.some(f => h.vals[r.key + f] === SKIP)), b = document.querySelector(`[data-last="${CSS.escape(r.key)}"]`), v = h && r.f.map(f => h.vals[r.key + f]), n = h && (h.vals[r.key + "_n"] ?? planned(r)), m = h ? marks(h.vals, r) : "";
-    b.disabled = !h; b._h = h; b.innerHTML = h ? `<span>${esc(both(v))}${r.x.kind === "seconds" ? "s" : ""}</span>${n ? `<wbr><span>\u00d7${n}</span>` : ""}${m ? `<b>${esc(m)}</b>` : ""}` : "\u2013"; b.setAttribute("aria-label", h ? "Use last time: " + both(v) : "No earlier number");
+    b.disabled = !h; b._h = h; b.innerHTML = h ? (([hard, way, val]) => `<span>${hard ? `<b>${esc(hard)}</b>` : ""}${val}${n ? "" : way}</span>${n ? `<wbr><span>\u00d7${n}${way}</span>` : ""}`)([h.vals[r.key + "_h"], h.vals[r.key + "_w"] ? `<b>${esc(h.vals[r.key + "_w"])}</b>` : "", esc(both(v)) + (r.x.kind === "seconds" ? "s" : "")]) : "\u2013"; b.setAttribute("aria-label", h ? "Use last time: " + both(v) + (m ? ", marked " + m : "") : "No earlier number");
     // The arrow from last time beats the plan's own note
     const w = !coached(r, h) && h?.vals[r.key + "_w"], to = w && r.f.map(f => nextUp(r, h.vals[r.key + f], w)), t = document.querySelector(`[data-try="${CSS.escape(r.key)}"]`), ok = to && to.every(z => z != null);
     const rec = recs[r.key] = suggest(r, h, base, recs), unit = COLORS.includes(r.x.kind) ? "" : " " + UNIT[r.x.kind]; if (LOADS.includes(r.x.kind) || COLORS.includes(r.x.kind)) r.f.forEach((f, i) => { const s = document.querySelector(`#blocks select[data-k="${CSS.escape(r.key + f)}"]`); s.options[0].text = rec ? rec[i] : UNIT[r.x.kind]; if (rec) s.dataset.rec = rec[i]; else delete s.dataset.rec; });
@@ -159,7 +159,7 @@ function paint() {
   const S = [...P.slice(0, started ? 4 : 5).reverse(), ...(started ? [mine] : [])]; let b0;
   const line = (n, f, c = "") => `<tr class="${c}"><th>${esc(n)}</th>${S.map(h => `<td>${esc(f(h))}</td>`).join("")}</tr>`, hd = t => `<tr class="hd"><th colspan="${S.length + 1}">${esc(t)}</th></tr>`;
   $("empty").hidden = !!S.length;
-  $("tbl").innerHTML = S.length ? line("Exercise", h => nice(h.date, { month: "short", day: "numeric" })) + rows.map(r => { const t = r.b !== b0 ? hd(r.b.t) : ""; b0 = r.b; return t + line(r.x.n + " - " + r.t, h => { const n = h.vals[r.key + "_n"]; return [text(h, r), n && n !== planned(r) ? "\u00d7" + n : "", marks(h.vals, r)].filter(Boolean).join(" "); }, r.alt ? "alt" : ""); }).join("") + (joints.length ? hd("Soreness, during then next morning") + joints.map(([k, n]) => line(n, h => (h.vals["during_" + k] ?? "–") + " / " + (h.vals["next_" + k] ?? "–"))).join("") : "") : "";
+  $("tbl").innerHTML = S.length ? line("Exercise", h => nice(h.date, { month: "short", day: "numeric" })) + rows.map(r => { const t = r.b !== b0 ? hd(r.b.t) : ""; b0 = r.b; return t + line(r.x.n + " - " + r.t, h => { const n = h.vals[r.key + "_n"]; return !text(h, r) ? "" : (h.vals[r.key + "_h"] || "") + [text(h, r), n && n !== planned(r) ? "\u00d7" + n : ""].filter(Boolean).join(" ") + (h.vals[r.key + "_w"] || ""); }, r.alt ? "alt" : ""); }).join("") + (joints.length ? hd("Soreness, during then next morning") + joints.map(([k, n]) => line(n, h => (h.vals["during_" + k] ?? "–") + " / " + (h.vals["next_" + k] ?? "–"))).join("") : "") : "";
 }
 
 // Saving: everything goes on the phone at once, then to the sheet when there is a connection
