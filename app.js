@@ -413,26 +413,30 @@ ${sleepCard(days, Array.from({ length: 7 }, (_, i) => dayKey(new Date(y, m - 1, 
 $("pick").onchange = e => show(e.target.value);
 let end = 0, iv; const tick = () => { const s = Math.max(0, Math.ceil((end - Date.now()) / 1000)); $("clock").textContent = s ? Math.floor(s / 60) + ":" + pad(s % 60) : "Time's up"; $("clock").classList.toggle("up", !s); if (!s) { clearInterval(iv); try { navigator.vibrate?.([300, 120, 300]); } catch {} } };
 // Timer sounds are short sound clips made here, played like any other media on the phone. A blip at the start, then three short beeps and a long one that ends the timer
-const VERSION = "49";
+const VERSION = "50";
 function clip(len, parts) { // parts: [start, length, pitch] in seconds
-  const R = 22050, n = Math.round(len * R), b = new DataView(new ArrayBuffer(44 + n * 2)), put4 = (at, w) => [...w].forEach((c, k) => b.setUint8(at + k, c.charCodeAt(0)));
+  const R = 8000, n = Math.round(len * R), b = new DataView(new ArrayBuffer(44 + n * 2)), put4 = (at, w) => [...w].forEach((c, k) => b.setUint8(at + k, c.charCodeAt(0)));
   put4(0, "RIFF"); b.setUint32(4, 36 + n * 2, true); put4(8, "WAVEfmt "); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, R, true); b.setUint32(28, R * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); put4(36, "data"); b.setUint32(40, n * 2, true);
+  for (let k = 0; k < n; k++) b.setInt16(44 + k * 2, k % 80 < 40 ? 6 : -6, true); // far too quiet to hear
   for (const [at, l, hz] of parts) for (let k = 0, m = Math.round(l * R); k < m; k++) { const fade = Math.min(1, k / 200, (m - k) / 200); b.setInt16(44 + (Math.round(at * R) + k) * 2, (Math.sin(2 * Math.PI * hz * k / R) >= 0 ? 1 : -1) * 22000 * fade, true); }
   const a = new Audio(URL.createObjectURL(new Blob([b.buffer], { type: "audio/wav" }))); a.preload = "auto"; return a;
 }
-let sounds = null, later = 0, lock = null;
-const LEAD = 3; // the count-down clip starts this many seconds before the end
-const play = (a, from = 0) => { a.currentTime = from; return a.play(); };
-const load = () => sounds ||= { hi: clip(.3, [[.02, .2, 660]]), count: clip(4.1, [[0, .2, 880], [1, .2, 880], [2, .2, 880], [3, 1, 1320]]) };
+// The whole timer is one sound track: a blip, near silence, then the beeps. A phone keeps a page running in the background only while it plays sound,
+// so this is what lets the beeps come on time when he is in another app. The phone shows it as a media notification, and pause and play there work the timer
+let track = null, test = null, lock = null;
+const BEEPS = [[0, .2, 880], [1, .2, 880], [2, .2, 880], [3, 1, 1320]], LEAD = 3;
+const drop = () => { if (!track) return; const a = track; track = null; a.pause(); URL.revokeObjectURL(a.src); a.removeAttribute("src"); };
 function beeps(s, hello) {
-  clearTimeout(later); if (sounds) Object.values(sounds).forEach(a => a.pause()); if (!s) return;
+  drop(); const M = navigator.mediaSession; if (!s) { if (M && !held) M.playbackState = "none"; return; }
   try {
-    load(); if (hello && s > LEAD + .5) play(sounds.hi).catch(() => {});
-    const due = Date.now() + (s - LEAD) * 1000; later = setTimeout(() => play(sounds.count, Math.max(0, (Date.now() - due) / 1000)).catch(() => {}), Math.max(0, due - Date.now()));
+    const a = track = clip(s + 1.1, [...(hello && s > LEAD + .5 ? [[.02, .2, 660]] : []), ...BEEPS.map(([at, l, hz]) => [at + s - LEAD, l, hz]).filter(p => p[0] >= 0)]);
+    a.onended = () => { if (track === a) { drop(); if (M) M.playbackState = "none"; } };
+    if (M) { M.metadata = new MediaMetadata({ title: from?.classList.contains("rest") ? "Rest timer" : "Hold timer", artist: "Fuel + Move" }); for (const [k, f] of [["pause", () => pause()], ["play", () => { if (held) run(held / 1000); }]]) try { M.setActionHandler(k, f); } catch {} }
+    a.play().catch(() => {});
   } catch {}
 }
 $("ver").textContent = "Version " + VERSION;
-$("sound").onclick = async () => { const say_ = m => $("soundsay").textContent = m; if (left() && !held) return say_("A timer is running. Try this when it ends."); try { load(); await play(sounds.count); say_("Playing now. If you hear nothing, turn up Media volume on this phone."); } catch (e) { say_("This phone blocked the sound (" + e.name + "). Tell Claude what this says."); } };
+$("sound").onclick = async () => { const say_ = m => $("soundsay").textContent = m; if (left() && !held) return say_("A timer is running. Try this when it ends."); try { test ||= clip(4.1, BEEPS); test.currentTime = 0; await test.play(); say_("Playing now. If you hear nothing, turn up Media volume on this phone."); } catch (e) { say_("This phone blocked the sound (" + e.name + "). Tell Claude what this says."); } };
 // The screen stays on while the Workout tab is showing, until 20 minutes pass with no touch and no timer
 let touched = Date.now(), asking = false;
 const awake = async () => {
@@ -441,7 +445,7 @@ const awake = async () => {
   if (asking || lock && !lock.released) return;
   asking = true; try { lock = await navigator.wakeLock?.request("screen"); } catch {} asking = false;
 };
-document.addEventListener("pointerdown", () => { touched = Date.now(); awake(); }, true); document.addEventListener("visibilitychange", () => { awake(); const ms = end - Date.now(); if (!document.hidden && !held && ms > 300) beeps(ms / 1000); }); setInterval(awake, 3e4);
+document.addEventListener("pointerdown", () => { touched = Date.now(); awake(); }, true); document.addEventListener("visibilitychange", () => { awake(); const ms = end - Date.now(); if (!document.hidden && !held && ms > 300 && (!track || track.paused || Math.abs(track.duration - 1.1 - track.currentTime - ms / 1000) > .7)) beeps(ms / 1000); }); setInterval(awake, 3e4);
 // Time left: each open set costs its work plus the rest before it, scaled by how fast the sets logged today really went
 const work = r => { const m = /^(\d+) (sec|min)/.exec(r.t), n = parseInt(r.t) || 0; return (m ? m[1] * (m[2] === "min" ? 60 : 1) : n * (/each way/.test(r.t) ? 5 : 3.5)) * r.f.length + 12; };
 const cost = i => work(rows[i]) + (i ? +rows[i - 1].rest || 0 : 0), logged = r => r.f.every(f => cur[r.key + f] != null && cur[r.key + f] !== "");
