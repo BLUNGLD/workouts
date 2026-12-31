@@ -222,22 +222,39 @@ const change = () => { assign(cur, "cal", credit() || null);  queue(wid + "_" + 
 const num = v => v === "" ? null : isNaN(v) ? v : +v, assign = (o, k, v) => { if (v == null || v === "") delete o[k]; else o[k] = v; };
 // Our own picker: the phone's pop-up list only takes a tap right on its dot. Taps pass through the select (CSS) to what holds it; keyboards and screen readers still use the select itself
 let picking = null;
+// Long lists open on a few choices either side of where he is now: today's number, else the suggestion, else last time, else the plan. All shows the rest.
+// The middle comes from his own log, so the range moves as he does
+const NEAR = 4, setOf = el => el.dataset.k && rows.find(r => [r.key + "_n", ...r.f.map(f => r.key + f)].includes(el.dataset.k));
+const asNum = v => v == null || v === "" || !isFinite(v) ? null : +v;
+function center(el) {
+  const r = setOf(el); if (!r) return null; const k = el.dataset.k, h = document.querySelector(`[data-last="${CSS.escape(r.key)}"]`)?._h;
+  return asNum(el.value) ?? asNum(el.dataset.rec) ?? asNum(h?.vals[k]) ?? (k.endsWith("_n") || ["reps", "seconds"].includes(r.x.kind) ? asNum(parseInt(r.t)) : r.x.kind === "bike" ? 50 : 10);
+}
+function around(el, full) {
+  const r = setOf(el), c = r && center(el); if (c == null || full.length <= NEAR * 2 + 2 || full.some(o => asNum(o.value) == null)) return null;
+  const L = r.x.kind === "machine" && !el.dataset.k.endsWith("_n") ? full.filter(o => o.value % 10 === 0 || +o.value === c) : full; // his machine's plates are 10 lb
+  const at = L.reduce((q, o, i) => Math.abs(o.value - c) < Math.abs(L[q].value - c) ? i : q, 0);
+  return L.slice(Math.max(0, at - NEAR), at + NEAR + 1);
+}
 document.addEventListener("click", e => {
   if (!(e.target instanceof Element) || e.target.closest("dialog")) return;
   const el = [...e.target.querySelectorAll("select")].find(x => { const b = x.getBoundingClientRect(); return e.clientX >= b.left && e.clientX <= b.right && e.clientY >= b.top && e.clientY <= b.bottom; });
   if (!el || el.disabled) return;
-  e.preventDefault(); picking = el;
-  const O = [...el.options], full = O.filter(o => o.value !== "" && o.value !== SKIP), skip = O.find(o => o.value === SKIP), short = full.every(o => o.text.length < 4), none = O.find(o => o.value === "");
+  e.preventDefault(); openPicker(el);
+});
+function openPicker(el, all) {
+  picking = el; const O = [...el.options], full = O.filter(o => o.value !== "" && o.value !== SKIP), skip = O.find(o => o.value === SKIP), short = full.every(o => o.text.length < 4), none = O.find(o => o.value === "");
   $("pickerT").textContent = el.getAttribute("aria-label") || el.closest("label")?.firstChild.textContent || "Choose";
   $("pickerO").className = short ? "nums" : "words";
-  $("pickerO").innerHTML = full.map(o => `<button type="button" data-v="${esc(o.value)}" aria-pressed="${o.selected}">${esc(o.dataset.t || o.text)}</button>`).join("");
+  const near = all ? null : around(el, full);
+  $("pickerO").innerHTML = (near || full).map(o => `<button type="button" data-v="${esc(o.value)}" aria-pressed="${o.selected}">${esc(o.dataset.t || o.text)}</button>`).join("") + (near ? '<button type="button" id="pickerAll">All</button>' : "");
   $("pickerS").hidden = !skip; $("pickerS").setAttribute("aria-pressed", !!skip?.selected);
   $("pickerC").hidden = !none || el.value === "" || el.id === "pick";
   const rec = none ? [...$("pickerO").children].find(b => el.value === "" && b.dataset.v === el.dataset.rec) : null; if (rec) rec.classList.add("rec");
-  $("picker").showModal(); const on = $("pickerO").querySelector("[aria-pressed=true],.rec"); $("pickerO").scrollTop = on ? on.offsetTop - $("pickerO").offsetTop - 120 : 0;
-});
+  if (!$("picker").open) $("picker").showModal(); const mid = String(center(el) ?? ""), on = $("pickerO").querySelector("[aria-pressed=true],.rec") || [...$("pickerO").children].find(b => mid && b.dataset.v === mid); $("pickerO").scrollTop = on ? on.offsetTop - $("pickerO").offsetTop - 120 : 0;
+}
 const choose = v => { let el = picking; $("picker").close(); if (el && !el.isConnected) el = el.dataset.k ? document.querySelector(`[data-k="${CSS.escape(el.dataset.k)}"]`) : $(el.id); if (el) { el.value = v; el.dispatchEvent(new Event("change", { bubbles: true })); } picking = null; };
-$("picker").addEventListener("click", e => { const b = e.target.closest("[data-v]"); if (b) choose(b.dataset.v); else if (e.target.id === "pickerS") choose(SKIP); else if (e.target.id === "pickerC") choose(""); else if (e.target.id === "picker" || e.target.id === "pickerX") $("picker").close(); });
+$("picker").addEventListener("click", e => { const b = e.target.closest("[data-v]"); if (e.target.id === "pickerAll") openPicker(picking, true); else if (b) choose(b.dataset.v); else if (e.target.id === "pickerS") choose(SKIP); else if (e.target.id === "pickerC") choose(""); else if (e.target.id === "picker" || e.target.id === "pickerX") $("picker").close(); });
 $("blocks").addEventListener("change", e => { const k = e.target.dataset.k; if (k) { assign(cur, k, num(e.target.value)); const r = rows.find(r => r.x.side && r.f.some(f => r.key + f === k)); if (r && cur[k] === SKIP) r.f.forEach(f => cur[r.key + f] ??= SKIP); change(); } });
 $("blocks").addEventListener("click", e => { const h = e.target.closest("[data-how]"); if (!h) return; const p = $(h.dataset.how); p.hidden = !p.hidden; h.setAttribute("aria-expanded", !p.hidden); });
 $("blocks").addEventListener("click", e => { const b = e.target.closest(".last"); if (!b?._h) return; const r = rows.find(r => r.key === b.dataset.last); r.f.forEach(f => assign(cur, r.key + f, b._h.vals[r.key + f])); change(); });
@@ -379,7 +396,7 @@ ${sleepCard(days, Array.from({ length: 7 }, (_, i) => dayKey(new Date(y, m - 1, 
 $("pick").onchange = e => show(e.target.value);
 let end = 0, iv; const tick = () => { const s = Math.max(0, Math.ceil((end - Date.now()) / 1000)); $("clock").textContent = s ? Math.floor(s / 60) + ":" + pad(s % 60) : "Time's up"; $("clock").classList.toggle("up", !s); if (!s) { clearInterval(iv); try { navigator.vibrate?.([300, 120, 300]); } catch {} } };
 // Timer sounds are short sound clips made here, played like any other media on the phone. A blip at the start, then three short beeps and a long one that ends the timer
-const VERSION = "46";
+const VERSION = "47";
 function clip(len, parts) { // parts: [start, length, pitch] in seconds
   const R = 22050, n = Math.round(len * R), b = new DataView(new ArrayBuffer(44 + n * 2)), put4 = (at, w) => [...w].forEach((c, k) => b.setUint8(at + k, c.charCodeAt(0)));
   put4(0, "RIFF"); b.setUint32(4, 36 + n * 2, true); put4(8, "WAVEfmt "); b.setUint32(16, 16, true); b.setUint16(20, 1, true); b.setUint16(22, 1, true); b.setUint32(24, R, true); b.setUint32(28, R * 2, true); b.setUint16(32, 2, true); b.setUint16(34, 16, true); put4(36, "data"); b.setUint32(40, n * 2, true);
