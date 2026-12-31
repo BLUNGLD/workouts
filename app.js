@@ -99,7 +99,7 @@ function show(id) {
   $("pick").innerHTML = (W ? "" : `<option value="">${esc(s.Title || "Rest day")}</option>`) + Object.values(all).map(w => `<option value="${esc(w.id)}">${esc(w.title)}${w.id === s["Workout ID"] ? (s.open ? " (in progress)" : " (next)") : ""}</option>`).join("");
   $("pick").value = W ? id : "";
   heading = [W ? W.title : s.Title || "Rest day", (W && id === s["Workout ID"] ? (s.open ? "In progress" : "Next workout") + (s.Note ? ", " + s.Note : "") : nice(today))]; head();
-  $("none").hidden = !!W; $("after").hidden = !W; $("dock").hidden = !W || view !== "today"; $("blocks").innerHTML = "";
+  $("none").hidden = !!W; $("after").hidden = !W; $("dock").hidden = !W || view !== "today"; $("blocks").innerHTML = ""; $("eta").hidden = !W;
   if (!W) { $("tbl").innerHTML = ""; $("empty").hidden = false; return; }
   W.blocks.forEach(b => b.o.forEach(({ x, i, w, rest }) => rows.push({ b, x, i, t: x.sets[i], w, rest, alt: b.x.indexOf(x) % 2, key: x.id + "_" + (i + 1), f: x.side ? ["L", "R"] : [""] })));
   const sel = (r, k, list, first, label, c = "") => `<select class="${c}" data-k="${esc(k)}" aria-label="${esc(r.x.n)} set ${r.i + 1}${label}">${opts(list, first)}</select>`;
@@ -156,6 +156,7 @@ function paint() {
   const said = P[0]?.vals.notes; $("lastnote").hidden = !said; $("lastnote").textContent = said ? "Your note from " + nice(P[0].date, { weekday: "short", month: "short", day: "numeric" }) + ": " + said : "";
   $("count").textContent = rows.filter(r => !skipped(cur, r) && r.f.every(f => cur[r.key + f] != null && cur[r.key + f] !== "")).length + " of " + rows.length + " sets logged" + (n => n ? ", " + n + " skipped" : "")(rows.filter(r => skipped(cur, r)).length) + (cur.cal ? ", " + cur.cal + " cal" : "");
   $("finish").textContent = cur.done === "yes" ? "Finished. Tap to reopen" : "Finish workout";
+  eta();
   const S = [...P.slice(0, started ? 4 : 5).reverse(), ...(started ? [mine] : [])]; let b0;
   const line = (n, f, c = "") => `<tr class="${c}"><th>${esc(n)}</th>${S.map(h => `<td>${esc(f(h))}</td>`).join("")}</tr>`, hd = t => `<tr class="hd"><th colspan="${S.length + 1}">${esc(t)}</th></tr>`;
   $("empty").hidden = !!S.length;
@@ -407,6 +408,24 @@ const awake = async () => {
   asking = true; try { lock = await navigator.wakeLock?.request("screen"); } catch {} asking = false;
 };
 document.addEventListener("pointerdown", () => { touched = Date.now(); awake(); }, true); document.addEventListener("visibilitychange", () => { awake(); const ms = end - Date.now(); if (!document.hidden && !held && ms > 300) beeps(ms / 1000); }); setInterval(awake, 3e4);
+// Time left: each open set costs its work plus the rest before it, scaled by how fast the sets logged today really went
+const work = r => { const m = /^(\d+) (sec|min)/.exec(r.t), n = parseInt(r.t) || 0; return (m ? m[1] * (m[2] === "min" ? 60 : 1) : n * (/each way/.test(r.t) ? 5 : 3.5)) * r.f.length + 12; };
+const cost = i => work(rows[i]) + (i ? +rows[i - 1].rest || 0 : 0), logged = r => r.f.every(f => cur[r.key + f] != null && cur[r.key + f] !== "");
+function eta() {
+  const e = $("eta"); e.hidden = !W || !cur; if (e.hidden) return;
+  const id = wid + "_" + today, all = get("pace", {}), old = all[id], now = Date.now(), on = rows.map(logged), keys = rows.filter((r, i) => on[i]).map(r => r.key);
+  let p = old || { n: keys, t: 0, real: 0, est: 0 }; const fresh_ = rows.map((r, i) => i).filter(i => on[i] && !p.n.includes(rows[i].key)), did = fresh_.filter(i => !skipped(cur, rows[i]));
+  if (did.length) { // a long break or a batch typed in afterward counts at most double or half
+    const est = did.reduce((q, i) => q + cost(i), 0); if (p.t) { p.real += Math.min(est * 2, Math.max(est / 2, (now - p.t) / 1000)); p.est += est; } p.t = now;
+  }
+  if (!old && keys.length || keys.length !== p.n.length || fresh_.length) { p.n = keys; put("pace", { ...Object.fromEntries(Object.entries(all).filter(([k]) => k.endsWith(today))), [id]: p }); }
+  const pace = Math.min(1.6, Math.max(.7, (p.real + 900) / (p.est + 900))), open = rows.map((r, i) => i).filter(i => !on[i]);
+  let s = open.reduce((q, i) => q + cost(i), 0) * pace; if (p.t && open.length) s -= Math.min((now - p.t) / 1000, cost(open[0]) * pace);
+  const over = cur.done === "yes" || !open.length, m = Math.max(1, Math.round(s / 60)), d = new Date(now + s * 1000);
+  $("etaL").textContent = cur.done === "yes" ? "Workout finished" : over ? "All sets logged" : `About ${m} min left`; $("etaD").textContent = over ? "" : `Done around ${d.getHours() % 12 || 12}:${pad(d.getMinutes())}`;
+}
+setInterval(() => { if (view === "today" && !document.hidden) eta(); }, 5e3);
+document.addEventListener("visibilitychange", () => { if (!document.hidden && view === "today") eta(); });
 let held = 0; // milliseconds left while paused
 const face = () => { $("clock").classList.toggle("paused", !!held); $("stop").hidden = $("resume").hidden = !held; $("count").hidden = !!held; $("clock").setAttribute("aria-label", held ? "Paused, tap to go on" : "Timer, tap to pause"); };
 const run = s => { held = 0; $("clock").hidden = false; end = Date.now() + s * 1000; beeps(+s, true); clearInterval(iv); iv = setInterval(tick, 250); tick(); face(); awake(); };
