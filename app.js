@@ -376,21 +376,24 @@ ${sleepCard(days, Array.from({ length: 7 }, (_, i) => dayKey(new Date(y, m - 1, 
   $("mealPrev").onclick = () => { mealDay = list[at - 1]; progress(); }; $("mealNext").onclick = () => { mealDay = list[at + 1]; progress(); };
 }
 $("pick").onchange = e => show(e.target.value);
-let end = 0, iv; const tick = () => { const s = Math.max(0, Math.ceil((end - Date.now()) / 1000)); $("clock").textContent = s ? Math.floor(s / 60) + ":" + pad(s % 60) : "Time's up"; $("clock").classList.toggle("up", !s); if (!s) clearInterval(iv); };
+let end = 0, iv; const tick = () => { const s = Math.max(0, Math.ceil((end - Date.now()) / 1000)); $("clock").textContent = s ? Math.floor(s / 60) + ":" + pad(s % 60) : "Time's up"; $("clock").classList.toggle("up", !s); if (!s) { clearInterval(iv); try { navigator.vibrate?.([300, 120, 300]); } catch {} } };
 // Three short beeps for the last 3 seconds, then a long one. All are set up when the timer starts, so they stay on time even if the page is slow
 let audio = null, tones = [], lock = null, turn = 0;
-function beeps(s) {
-  tones.forEach(o => { try { o.stop(); } catch {} }); tones = []; const mine = ++turn; if (!s) return;
+// Every timer opens its own sound and closes it at the end, because a phone can leave an old one silent after switching apps.
+// A level far too quiet to hear plays in between, because phones may put the speaker to sleep after about 30 silent seconds
+function beeps(s, hello) {
+  tones.forEach(o => { try { o.stop(); } catch {} }); tones = []; const mine = ++turn; audio?.close().catch(() => {}); audio = null; if (!s) return;
   try {
-    audio ||= new (window.AudioContext || window.webkitAudioContext)();
+    const audio_ = audio = new (window.AudioContext || window.webkitAudioContext)(), hum = audio.createConstantSource(), low = audio.createGain(); low.gain.value = .0002; hum.connect(low).connect(audio.destination); hum.start();
     const start = Date.now(), set = () => {
       if (mine !== turn) return;
       const t = audio.currentTime + s - (Date.now() - start) / 1000;
-      tones = [[-3, .15, 880], [-2, .15, 880], [-1, .15, 880], [0, .9, 1320]].filter(z => t + z[0] > audio.currentTime - .1).map(([at, len, hz]) => {
+      tones = [...(hello ? [[-s + .02, .08, 660]] : []), [-3, .15, 880], [-2, .15, 880], [-1, .15, 880], [0, .9, 1320]].filter(z => t + z[0] > audio.currentTime - .1).map(([at, len, hz]) => {
         const o = audio.createOscillator(), g = audio.createGain(), b = Math.max(audio.currentTime, t + at);
         o.type = "square"; o.frequency.value = hz; g.gain.setValueAtTime(0, b); g.gain.linearRampToValueAtTime(.35, b + .01); g.gain.setValueAtTime(.35, b + len - .03); g.gain.linearRampToValueAtTime(0, b + len);
         o.connect(g).connect(audio.destination); o.start(b); o.stop(b + len + .02); return o;
       });
+      tones[tones.length - 1].onended = () => { if (audio === audio_) { audio.close().catch(() => {}); audio = null; } };
     };
     audio.state === "running" ? set() : audio.resume().then(set).catch(() => {});
   } catch {}
@@ -403,10 +406,10 @@ const awake = async () => {
   if (asking || lock && !lock.released) return;
   asking = true; try { lock = await navigator.wakeLock?.request("screen"); } catch {} asking = false;
 };
-document.addEventListener("pointerdown", () => { touched = Date.now(); awake(); }, true); document.addEventListener("visibilitychange", () => awake()); setInterval(awake, 3e4);
+document.addEventListener("pointerdown", () => { touched = Date.now(); awake(); }, true); document.addEventListener("visibilitychange", () => { awake(); const ms = end - Date.now(); if (!document.hidden && !held && ms > 300) beeps(ms / 1000); }); setInterval(awake, 3e4);
 let held = 0; // milliseconds left while paused
 const face = () => { $("clock").classList.toggle("paused", !!held); $("stop").hidden = $("resume").hidden = !held; $("count").hidden = !!held; $("clock").setAttribute("aria-label", held ? "Paused, tap to go on" : "Timer, tap to pause"); };
-const run = s => { held = 0; $("clock").hidden = false; end = Date.now() + s * 1000; beeps(+s); clearInterval(iv); iv = setInterval(tick, 250); tick(); face(); awake(); };
+const run = s => { held = 0; $("clock").hidden = false; end = Date.now() + s * 1000; beeps(+s, true); clearInterval(iv); iv = setInterval(tick, 250); tick(); face(); awake(); };
 const pause = () => { if (held || end <= Date.now()) return; held = end - Date.now(); clearInterval(iv); beeps(0); face(); };
 const halt = () => { held = 0; clearInterval(iv); end = 0; beeps(0); $("clock").hidden = true; face(); };
 // A tap while a timer is running asks first, and the timer keeps going behind the question
